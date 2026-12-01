@@ -17,6 +17,7 @@ from ..models import (
     ImageInfo, ImageGenerationRequest, ImageOperationResult,
     ImageProvider, ImageSourceType, ImageFormat, ImageMetadata, ImageTag
 )
+from ....utils.http_clients import shared_http_session
 
 logger = logging.getLogger(__name__)
 
@@ -91,7 +92,7 @@ class OpenAIImageProvider(ImageGenerationProvider):
         api_request = self._prepare_api_request(request)
         url = f"{self.api_base.rstrip('/')}/images/generations"
 
-        async with aiohttp.ClientSession() as session:
+        async with shared_http_session() as session:
             async with session.post(
                 url,
                 headers={
@@ -130,7 +131,7 @@ class OpenAIImageProvider(ImageGenerationProvider):
             "stream_options": {"include_usage": True}
         }
 
-        async with aiohttp.ClientSession() as session:
+        async with shared_http_session() as session:
             async with session.post(
                 url,
                 headers={
@@ -382,7 +383,7 @@ class OpenAIImageProvider(ImageGenerationProvider):
         image_path = save_dir / filename
 
         # 下载图片
-        async with aiohttp.ClientSession() as session:
+        async with shared_http_session() as session:
             async with session.get(image_url) as response:
                 if response.status != 200:
                     raise Exception(f"Failed to download image: {response.status}")
@@ -495,7 +496,7 @@ class OpenAIImageProvider(ImageGenerationProvider):
                 if marker_index != -1:
                     base_url = base_url[:marker_index]
             url = f"{base_url}/models"
-            async with aiohttp.ClientSession() as session:
+            async with shared_http_session() as session:
                 async with session.get(
                     url,
                     headers={"Authorization": f"Bearer {self.api_key}"},

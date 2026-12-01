@@ -16,6 +16,7 @@ from ..models import (
     ImageInfo, ImageFormat, ImageLicense, ImageSourceType, ImageMetadata, ImageTag
 )
 from .base import ImageGenerationProvider
+from ....utils.http_clients import shared_http_session
 
 logger = logging.getLogger(__name__)
 
@@ -78,7 +79,7 @@ class PollinationsProvider(ImageGenerationProvider):
             }
 
             # 发送请求
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=self.timeout)) as session:
+            async with shared_http_session(timeout=aiohttp.ClientTimeout(total=self.timeout)) as session:
                 async with session.get(api_url, headers=headers) as response:
                     if response.status == 200:
                         # 读取图片数据
@@ -264,7 +265,7 @@ class PollinationsProvider(ImageGenerationProvider):
             headers = {'Authorization': f'Bearer {self.api_key}'} if self.api_key else {}
 
             # 健康检查 - 尝试访问模型列表
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session:
+            async with shared_http_session(timeout=aiohttp.ClientTimeout(total=10)) as session:
                 test_url = f"{self.api_base}/image/models"
                 async with session.get(test_url, headers=headers) as response:
                     if response.status in [200, 401]:

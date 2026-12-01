@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional
 import aiohttp
 
 from ...core.config import ai_config
+from ...utils.http_clients import shared_http_session
 
 logger = logging.getLogger(__name__)
 
@@ -126,7 +127,7 @@ class KeenableContentProvider:
         if api_key:
             headers["X-API-Key"] = api_key
         timeout = aiohttp.ClientTimeout(total=settings["timeout"])
-        async with aiohttp.ClientSession(timeout=timeout) as session:
+        async with shared_http_session(timeout=timeout) as session:
             async with session.post(
                 url,
                 json={"query": query, "max_results": settings["max_results"]},

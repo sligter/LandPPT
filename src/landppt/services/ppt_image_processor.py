@@ -22,6 +22,7 @@ from .models.slide_image_info import (
 from .image.models import ImageSourceType
 from .prompt_asset_service import strip_base64_image_payloads_for_prompt
 from .prompts.system_prompts import SystemPrompts
+from ..utils.http_clients import shared_http_session
 
 logger = logging.getLogger(__name__)
 
@@ -1199,7 +1200,7 @@ class PPTImageProcessor:
                 return None
 
             # 下载图片数据
-            async with aiohttp.ClientSession() as session:
+            async with shared_http_session() as session:
                 async with session.get(image_url) as response:
                     if response.status == 200:
                         image_data_bytes = await response.read()

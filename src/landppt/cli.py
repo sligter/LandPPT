@@ -174,6 +174,9 @@ async def _run_with_db_close(coro):
     try:
         return await coro
     finally:
+        from .utils.http_clients import close_shared_http_sessions
+
+        await close_shared_http_sessions()
         await close_db()
 
 

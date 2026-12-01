@@ -18,6 +18,7 @@ from typing import List, Dict, Any, Optional, AsyncGenerator, Union, Tuple
 from .base import AIProvider, AIMessage, AIResponse, MessageRole, TextContent, ImageContent, MessageContentType
 from ..core.config import ai_config, resolve_timeout_seconds
 from ..services.provider_test_utils import google_model_accepts_sampling_params
+from ..utils.http_clients import shared_http_session
 
 logger = logging.getLogger(__name__)
 
@@ -1077,7 +1078,7 @@ class AnthropicProvider(AIProvider):
                     }
                     headers.update(auth_header)
 
-                    async with aiohttp.ClientSession(timeout=_build_aiohttp_timeout(config)) as session:
+                    async with shared_http_session(timeout=_build_aiohttp_timeout(config)) as session:
                         async with session.post(url, headers=headers, json=body) as response:
                             if response.status != 200:
                                 error_text = await response.text()
@@ -1304,7 +1305,7 @@ class GoogleProvider(AIProvider):
             {"llm_timeout_seconds": timeout_seconds},
             default_seconds=600.0,
         )
-        async with aiohttp.ClientSession(timeout=timeout) as session:
+        async with shared_http_session(timeout=timeout) as session:
             # Most mirrors and the official API support `?key=...`. Try that first.
             async with session.post(url, params={"key": api_key}, json=payload) as resp:
                 if resp.status == 200:

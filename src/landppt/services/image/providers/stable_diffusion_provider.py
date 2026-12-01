@@ -16,6 +16,7 @@ from ..models import (
     ImageInfo, ImageGenerationRequest, ImageOperationResult, 
     ImageProvider, ImageSourceType, ImageFormat, ImageMetadata, ImageTag
 )
+from ....utils.http_clients import shared_http_session
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +71,7 @@ class StableDiffusionProvider(ImageGenerationProvider):
             api_request = self._prepare_api_request(request)
             
             # 调用Stable Diffusion API
-            async with aiohttp.ClientSession() as session:
+            async with shared_http_session() as session:
                 async with session.post(
                     f"{self.api_base}/generation/{self.engine_id}/text-to-image",
                     headers={
@@ -323,7 +324,7 @@ class StableDiffusionProvider(ImageGenerationProvider):
         
         try:
             # 检查引擎列表
-            async with aiohttp.ClientSession() as session:
+            async with shared_http_session() as session:
                 async with session.get(
                     f"{self.api_base}/engines/list",
                     headers={"Authorization": f"Bearer {self.api_key}"},

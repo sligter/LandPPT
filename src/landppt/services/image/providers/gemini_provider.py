@@ -16,6 +16,7 @@ from ..models import (
     ImageInfo, ImageGenerationRequest, ImageOperationResult,
     ImageProvider, ImageSourceType, ImageFormat, ImageMetadata, ImageTag
 )
+from ....utils.http_clients import shared_http_session
 
 logger = logging.getLogger(__name__)
 
@@ -107,7 +108,7 @@ class GeminiImageProvider(ImageGenerationProvider):
             # 调用Gemini API
             url = f"{self.api_base}/models/{self.model}:generateContent?key={self.api_key}"
 
-            async with aiohttp.ClientSession() as session:
+            async with shared_http_session() as session:
                 async with session.post(
                     url,
                     headers={
@@ -355,7 +356,7 @@ class GeminiImageProvider(ImageGenerationProvider):
         try:
             # 简单的API连通性检查
             url = f"{self.api_base}/models?key={self.api_key}"
-            async with aiohttp.ClientSession() as session:
+            async with shared_http_session() as session:
                 async with session.get(
                     url,
                     timeout=aiohttp.ClientTimeout(total=10)

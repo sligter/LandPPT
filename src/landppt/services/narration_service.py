@@ -23,6 +23,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 from ..core.config import app_config
 from .subtitle_service import build_slide_cues_snapped
+from ..utils.http_clients import shared_http_session
 
 logger = logging.getLogger(__name__)
 
@@ -1087,7 +1088,7 @@ class NarrationService:
                     await progress_callback(done_count, total_count)
 
             timeout = aiohttp.ClientTimeout(total=600)
-            async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with shared_http_session(timeout=timeout) as session:
                 for script in work_scripts:
                     text = (script.script_content or "").strip()
                     if not text:
@@ -1293,7 +1294,7 @@ class NarrationService:
             import aiohttp
 
             timeout = aiohttp.ClientTimeout(total=600)
-            async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with shared_http_session(timeout=timeout) as session:
                 for script in scripts:
                     if wanted is not None and script.slide_index not in wanted:
                         continue
@@ -1560,7 +1561,7 @@ class NarrationService:
             import aiohttp
 
             timeout = aiohttp.ClientTimeout(total=max(30, timeout_s))
-            async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with shared_http_session(timeout=timeout) as session:
                 comfy_ref_name = await upload_input_file(session=session, base_url=base_url, file_path=ref_path)
 
                 for script in scripts:

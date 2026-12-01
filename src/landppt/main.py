@@ -90,6 +90,11 @@ async def shutdown_event():
             await close_cache_service()
         except Exception:
             pass
+        try:
+            from .utils.http_clients import close_shared_http_sessions
+            await close_shared_http_sessions()
+        except Exception:
+            pass
         logger.info("Application shutdown complete")
     except Exception as e:
         logger.error(f"Error during shutdown: {e}")

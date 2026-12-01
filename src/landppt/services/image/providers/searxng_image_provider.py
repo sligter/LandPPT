@@ -16,6 +16,7 @@ from ..models import (
     ImageProvider, ImageSourceType, ImageMetadata, ImageLicense
 )
 from .base import ImageSearchProvider
+from ....utils.http_clients import shared_http_session
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +80,7 @@ class SearXNGSearchProvider(ImageSearchProvider):
             self._request_times.append(time.time())
             
             # 发送请求
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=self.timeout)) as session:
+            async with shared_http_session(timeout=aiohttp.ClientTimeout(total=self.timeout)) as session:
                 async with session.get(search_url, params=params) as response:
                     if response.status != 200:
                         error_msg = f"SearXNG API returned status {response.status}"
@@ -263,7 +264,7 @@ class SearXNGSearchProvider(ImageSearchProvider):
                     message="No original URL available for download"
                 )
             
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=self.timeout)) as session:
+            async with shared_http_session(timeout=aiohttp.ClientTimeout(total=self.timeout)) as session:
                 async with session.get(image_info.original_url) as response:
                     if response.status != 200:
                         return ImageOperationResult(

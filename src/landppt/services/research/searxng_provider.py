@@ -13,6 +13,7 @@ from urllib.parse import urljoin, urlparse
 import aiohttp
 
 from ...core.config import ai_config
+from ...utils.http_clients import shared_http_session
 
 logger = logging.getLogger(__name__)
 
@@ -180,9 +181,7 @@ class SearXNGContentProvider:
             
             logger.info(f"Searching SearXNG for: {query}")
             
-            async with aiohttp.ClientSession(
-                timeout=aiohttp.ClientTimeout(total=self.timeout)
-            ) as session:
+            async with shared_http_session(timeout=aiohttp.ClientTimeout(total=self.timeout)) as session:
                 async with session.get(search_url, params=params) as response:
                     if response.status != 200:
                         logger.error(f"SearXNG search failed with status {response.status}")

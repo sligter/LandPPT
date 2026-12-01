@@ -11,6 +11,7 @@ from urllib.parse import urlparse
 import aiohttp
 
 from ...core.config import ai_config
+from ...utils.http_clients import shared_http_session
 
 logger = logging.getLogger(__name__)
 _MASKED_KEYS = {"********", "••••••••", "***"}
@@ -106,9 +107,7 @@ class DeepSeekContentProvider:
             "Authorization": f"Bearer {config['api_key']}",
             "Content-Type": "application/json",
         }
-        async with aiohttp.ClientSession(
-            timeout=aiohttp.ClientTimeout(total=config["timeout"])
-        ) as session:
+        async with shared_http_session(timeout=aiohttp.ClientTimeout(total=config["timeout"])) as session:
             for attempt in range(3):
                 async with session.post(
                     endpoint, json=payload, headers=headers

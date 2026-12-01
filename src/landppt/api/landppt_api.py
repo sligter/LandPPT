@@ -36,6 +36,7 @@ from ..services.runtime.ai_execution import (
     ai_conversation_context,
     new_ai_conversation_id,
 )
+from ..utils.http_clients import shared_http_session
 
 
 ALLOWED_STAGE_STATUSES = frozenset(
@@ -235,7 +236,7 @@ async def test_ai_provider(provider_name: str, request: Request):
                     ai_config.llm_timeout_seconds,
                 )
                 
-                async with aiohttp.ClientSession() as session:
+                async with shared_http_session() as session:
                     headers = {
                         'Authorization': f'Bearer {api_key}',
                         'Content-Type': 'application/json'

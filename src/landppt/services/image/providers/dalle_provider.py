@@ -16,6 +16,7 @@ from ..models import (
     ImageInfo, ImageGenerationRequest, ImageOperationResult, 
     ImageProvider, ImageSourceType, ImageFormat, ImageMetadata, ImageTag
 )
+from ....utils.http_clients import shared_http_session
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +80,7 @@ class DalleProvider(ImageGenerationProvider):
             api_request = self._prepare_api_request(request)
             
             # 调用DALL-E API
-            async with aiohttp.ClientSession() as session:
+            async with shared_http_session() as session:
                 async with session.post(
                     f"{self.api_base}/images/generations",
                     headers={
@@ -222,7 +223,7 @@ class DalleProvider(ImageGenerationProvider):
         image_path = save_dir / filename
         
         # 下载图片
-        async with aiohttp.ClientSession() as session:
+        async with shared_http_session() as session:
             async with session.get(image_url) as response:
                 if response.status != 200:
                     raise Exception(f"Failed to download image: {response.status}")
@@ -337,7 +338,7 @@ class DalleProvider(ImageGenerationProvider):
         
         try:
             # 简单的API连通性检查
-            async with aiohttp.ClientSession() as session:
+            async with shared_http_session() as session:
                 async with session.get(
                     f"{self.api_base}/models",
                     headers={"Authorization": f"Bearer {self.api_key}"},

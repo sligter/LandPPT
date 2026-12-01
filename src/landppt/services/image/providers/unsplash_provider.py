@@ -15,6 +15,7 @@ from ..models import (
     ImageSourceType, ImageProvider, ImageFormat, ImageMetadata, ImageTag, ImageLicense
 )
 from .base import ImageSearchProvider
+from ....utils.http_clients import shared_http_session
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +84,7 @@ class UnsplashSearchProvider(ImageSearchProvider):
             
             # 发送请求
             logger.debug(f"Unsplash search: {url} with params: {params}")
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=self.timeout)) as session:
+            async with shared_http_session(timeout=aiohttp.ClientTimeout(total=self.timeout)) as session:
                 async with session.get(url, params=params) as response:
                     if response.status == 200:
                         data = await response.json()
@@ -233,7 +234,7 @@ class UnsplashSearchProvider(ImageSearchProvider):
             url = f"{self.api_base}/photos/{unsplash_id}"
             params = {'client_id': self.api_key}
             
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=self.timeout)) as session:
+            async with shared_http_session(timeout=aiohttp.ClientTimeout(total=self.timeout)) as session:
                 async with session.get(url, params=params) as response:
                     if response.status == 200:
                         data = await response.json()
@@ -260,7 +261,7 @@ class UnsplashSearchProvider(ImageSearchProvider):
             save_path.parent.mkdir(parents=True, exist_ok=True)
             
             # 下载图片
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as session:
+            async with shared_http_session(timeout=aiohttp.ClientTimeout(total=60)) as session:
                 async with session.get(image_info.original_url) as response:
                     if response.status == 200:
                         with open(save_path, 'wb') as f:

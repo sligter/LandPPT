@@ -28,6 +28,7 @@ from ..auth.middleware import get_current_user_required
 from ..auth.request_context import current_user_id, USER_SCOPE_ALL
 from ..database.models import User
 from ..utils.thread_pool import run_blocking_io, to_thread
+from ..utils.http_clients import shared_http_session
 
 logger = logging.getLogger(__name__)
 
@@ -275,7 +276,7 @@ async def get_pollinations_image_models(
             raise HTTPException(status_code=400, detail="Pollinations API key not configured")
 
         url = f"{api_base}/image/models"
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session:
+        async with shared_http_session(timeout=aiohttp.ClientTimeout(total=10)) as session:
             async with session.get(url, headers={'Authorization': f'Bearer {api_key}'}) as response:
                 if response.status != 200:
                     body = await response.text()
