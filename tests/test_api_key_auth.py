@@ -29,7 +29,13 @@ def _build_request(headers: dict | None = None, cookies: dict | None = None):
 def _create_db():
     from landppt.database.models import Base, User, UserSession, UserAPIKey
 
-    engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
+    from sqlalchemy.pool import StaticPool
+
+    # StaticPool: auth DB lookups now run in a threadpool, and in-memory SQLite is
+    # otherwise one separate (empty) database per thread.
+    engine = create_engine(
+        "sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
     Base.metadata.create_all(engine, tables=[User.__table__, UserSession.__table__, UserAPIKey.__table__])
     SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False, expire_on_commit=False)
     return SessionLocal()

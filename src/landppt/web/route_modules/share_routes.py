@@ -10,6 +10,7 @@ import urllib.parse
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from ...api.models import PPTProject
 from ...auth.middleware import get_current_user_required
@@ -33,7 +34,7 @@ async def _get_owned_project_or_404(project_id: str, user: User):
 
 
 @router.get("/share/{share_token}", response_class=HTMLResponse)
-async def web_shared_presentation(
+def web_shared_presentation(
     request: Request,
     share_token: str,
     db: Session = Depends(get_db),
@@ -134,7 +135,7 @@ async def web_shared_presentation(
 
 
 @router.get("/api/share/{share_token}/slides-data")
-async def get_shared_slides_data(
+def get_shared_slides_data(
     share_token: str,
     db: Session = Depends(get_db),
 ):
@@ -203,7 +204,7 @@ async def get_shared_narration_audio(
     """Stream cached narration audio for a shared presentation."""
     try:
         share_service = ShareService(db)
-        project_model = share_service.validate_share_token(share_token)
+        project_model = await run_in_threadpool(share_service.validate_share_token, share_token)
         if not project_model:
             raise HTTPException(status_code=404, detail="Invalid or expired share link")
 
@@ -255,7 +256,7 @@ async def get_shared_narration_cues(
         import json as json_lib
 
         share_service = ShareService(db)
-        project_model = share_service.validate_share_token(share_token)
+        project_model = await run_in_threadpool(share_service.validate_share_token, share_token)
         if not project_model:
             raise HTTPException(status_code=404, detail="Invalid or expired share link")
 
@@ -353,7 +354,9 @@ async def generate_share_link(
         share_service = ShareService(db)
         await _get_owned_project_or_404(project_id, user)
 
-        share_token = share_service.generate_share_token(project_id, user_id=user.id)
+        share_token = await run_in_threadpool(
+            share_service.generate_share_token, project_id, user_id=user.id
+        )
         if not share_token:
             raise HTTPException(status_code=500, detail="Failed to generate share link")
 
@@ -381,7 +384,7 @@ async def disable_share_link(
         share_service = ShareService(db)
         await _get_owned_project_or_404(project_id, user)
 
-        if not share_service.disable_sharing(project_id, user_id=user.id):
+        if not await run_in_threadpool(share_service.disable_sharing, project_id, user_id=user.id):
             raise HTTPException(status_code=500, detail="Failed to disable sharing")
 
         return {"success": True, "message": "Sharing disabled"}
@@ -403,7 +406,8 @@ async def get_share_info(
         share_service = ShareService(db)
         await _get_owned_project_or_404(project_id, user)
 
-        return {"success": True, **share_service.get_share_info(project_id, user_id=user.id)}
+        share_info = await run_in_threadpool(share_service.get_share_info, project_id, user_id=user.id)
+        return {"success": True, **share_info}
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001

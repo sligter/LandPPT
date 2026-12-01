@@ -1504,6 +1504,9 @@ class UserConfigRepository:
             config_type: Type of config (text, password, number, boolean, json)
             category: Category of config
         """
+        from ..services.db_config_service import invalidate_sync_config_cache
+
+        invalidate_sync_config_cache()
         try:
             # Check if config exists
             if user_id is not None:
@@ -1550,6 +1553,9 @@ class UserConfigRepository:
         
         Only deletes user overrides, not system defaults.
         """
+        from ..services.db_config_service import invalidate_sync_config_cache
+
+        invalidate_sync_config_cache()
         if user_id is None:
             logger.warning("Cannot delete system config via delete_config")
             return False
@@ -1572,6 +1578,9 @@ class UserConfigRepository:
         
         Returns number of deleted configs.
         """
+        from ..services.db_config_service import invalidate_sync_config_cache
+
+        invalidate_sync_config_cache()
         if user_id is None:
             return 0
         
@@ -1593,6 +1602,9 @@ class UserConfigRepository:
         
         Useful for initializing new user configs.
         """
+        from ..services.db_config_service import invalidate_sync_config_cache
+
+        invalidate_sync_config_cache()
         if user_id is None:
             return 0
         

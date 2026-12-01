@@ -15,6 +15,44 @@ logger = logging.getLogger(__name__)
 from ..core.config import ai_config, resolve_timeout_seconds
 
 
+def _config_cache_ttl_seconds() -> float:
+    try:
+        return max(0.0, float(os.getenv("LANDPPT_CONFIG_CACHE_TTL_SECONDS", "5")))
+    except ValueError:
+        return 5.0
+
+
+# Short-lived per-process cache for the *sync* config reads. They run on every AI call
+# from inside the event loop (provider resolution), so each miss blocks the loop.
+# Writes through UserConfigRepository invalidate this process immediately; other
+# worker processes pick up changes within the TTL.
+_sync_config_cache: Dict[Tuple[str, Any, Optional[int]], Tuple[float, Any]] = {}
+
+
+def invalidate_sync_config_cache() -> None:
+    _sync_config_cache.clear()
+
+
+def _sync_cache_get(key: Tuple[str, Any, Optional[int]]) -> Tuple[bool, Any]:
+    entry = _sync_config_cache.get(key)
+    if entry is None:
+        return False, None
+    expires_at, value = entry
+    if expires_at < time.monotonic():
+        _sync_config_cache.pop(key, None)
+        return False, None
+    return True, value
+
+
+def _sync_cache_put(key: Tuple[str, Any, Optional[int]], value: Any) -> None:
+    ttl = _config_cache_ttl_seconds()
+    if ttl <= 0:
+        return
+    if len(_sync_config_cache) > 2048:
+        _sync_config_cache.clear()
+    _sync_config_cache[key] = (time.monotonic() + ttl, value)
+
+
 class DatabaseConfigService:
     """
     Database-backed configuration management service with per-user isolation.
@@ -366,11 +404,18 @@ class DatabaseConfigService:
         """Get all configuration values for a user using the sync database session."""
         from ..database.database import SessionLocal
 
+        cache_key = ("all", None, user_id)
+        hit, cached = _sync_cache_get(cache_key)
+        if hit:
+            return dict(cached)
+
         with SessionLocal() as session:
             db_configs_user = self._load_db_configs_sync(session, user_id)
             db_configs_system = {} if user_id is None else self._load_db_configs_sync(session, None)
 
-        return self._resolve_config_values(db_configs_user, db_configs_system)
+        resolved = self._resolve_config_values(db_configs_user, db_configs_system)
+        _sync_cache_put(cache_key, resolved)
+        return dict(resolved)
     
     async def get_config_by_category(self, category: str, user_id: Optional[int] = None) -> Dict[str, Any]:
         """Get configuration values by category for a user"""
@@ -445,6 +490,7 @@ class DatabaseConfigService:
                         updated_categories.add(schema["category"])
                 
                 await session.commit()
+                invalidate_sync_config_cache()
             
             # Apply system-only updates to .env / process environment
             if system_only_updates:
@@ -513,6 +559,7 @@ class DatabaseConfigService:
                 repo = UserConfigRepository(session)
                 count = await repo.reset_user_configs(user_id, category)
                 await session.commit()
+                invalidate_sync_config_cache()
                 logger.info(f"Reset {count} configs for user {user_id}")
                 return True
         except Exception as e:
@@ -560,6 +607,11 @@ class DatabaseConfigService:
         schema = self.config_schema.get(key, {"type": "text"})
         effective_user_id = None if schema.get("admin_only", False) else user_id
 
+        cache_key = ("value", key, effective_user_id)
+        hit, cached = _sync_cache_get(cache_key)
+        if hit:
+            return cached
+
         def _query_value(session, scope_user_id: Optional[int]):
             stmt = select(UserConfig.config_value).where(UserConfig.config_key == key)
             if scope_user_id is None:
@@ -576,7 +628,9 @@ class DatabaseConfigService:
         if value is None:
             value = self.config_schema.get(key, {}).get("default", "")
 
-        return self._convert_type(value, schema["type"])
+        converted = self._convert_type(value, schema["type"])
+        _sync_cache_put(cache_key, converted)
+        return converted
 
     async def is_user_override(self, user_id: int, key: str) -> bool:
         """
@@ -700,6 +754,7 @@ class DatabaseConfigService:
 
                 if count:
                     await session.commit()
+                    invalidate_sync_config_cache()
 
                 logger.info(f"Initialized/updated {count} system default configs")
                 return count

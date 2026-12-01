@@ -5,6 +5,7 @@ Authentication routes for LandPPT
 from fastapi import APIRouter, Request, Form, Depends, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 import logging
 import time
@@ -189,6 +190,24 @@ async def login_page(
     })
 
 
+def _login_with_db(db: Session, auth_service: AuthService, username: str, password: str, ip: Optional[str]):
+    """Authenticate, create a session and record the login IP (blocking DB work)."""
+    user = auth_service.authenticate_user(db, username, password)
+    if not user:
+        return None, None
+
+    session_id = auth_service.create_session(db, user)
+
+    # Best-effort update last login IP (requires DB columns)
+    try:
+        if ip:
+            user.last_login_ip = ip
+            db.commit()
+    except Exception:
+        pass
+    return user, session_id
+
+
 @router.post("/auth/login")
 async def login(
     request: Request,
@@ -200,8 +219,10 @@ async def login(
     """Handle username/email and password login form submission."""
     registration_ctx = await _registration_template_ctx()
     try:
-        # Authenticate user
-        user = auth_service.authenticate_user(db, username, password)
+        # DB work runs in the threadpool so logins don't block the event loop.
+        user, session_id = await run_in_threadpool(
+            _login_with_db, db, auth_service, username, password, _get_client_ip(request)
+        )
         
         if not user:
             return templates.TemplateResponse("pages/auth/login.html", {
@@ -213,18 +234,6 @@ async def login(
                 **(await _oauth_template_ctx()),
                 **registration_ctx,
             })
-        
-        # Create session
-        session_id = auth_service.create_session(db, user)
-
-        # Best-effort update last login IP (requires DB columns)
-        try:
-            ip = _get_client_ip(request)
-            if ip:
-                user.last_login_ip = ip
-                db.commit()
-        except Exception:
-            pass
         
         # Redirect to dashboard
         response = RedirectResponse(url="/dashboard", status_code=302)
@@ -260,7 +269,7 @@ async def login(
 
 
 @router.get("/auth/logout")
-async def logout(
+def logout(
     request: Request,
     db: Session = Depends(get_db),
     auth_service: AuthService = Depends(get_auth_service)
@@ -291,7 +300,7 @@ async def profile_page(
 
 
 @router.post("/auth/change-password")
-async def change_password(
+def change_password(
     request: Request,
     current_password: str = Form(...),
     new_password: str = Form(...),
@@ -356,7 +365,7 @@ async def change_password(
 
 # API endpoints for authentication
 @router.post("/api/auth/login")
-async def api_login(
+def api_login(
     request: Request,
     username: str = Form(..., description="用户名或邮箱"),
     password: str = Form(...),
@@ -388,7 +397,7 @@ async def api_login(
 
 
 @router.post("/api/auth/logout")
-async def api_logout(
+def api_logout(
     request: Request,
     db: Session = Depends(get_db),
     auth_service: AuthService = Depends(get_auth_service)
@@ -414,7 +423,7 @@ async def api_current_user(
 
 
 @router.get("/api/auth/check")
-async def api_check_auth(
+def api_check_auth(
     request: Request,
     db: Session = Depends(get_db)
 ):
@@ -447,7 +456,7 @@ def _serialize_user_api_key(record) -> dict:
 
 
 @router.get("/api/auth/api-keys")
-async def api_list_user_api_keys(
+def api_list_user_api_keys(
     include_inactive: bool = True,
     user: User = Depends(get_current_user_required),
     db: Session = Depends(get_db),
@@ -513,7 +522,7 @@ async def api_create_or_rotate_user_api_key(
 
 
 @router.delete("/api/auth/api-keys/{key_id}")
-async def api_delete_user_api_key(
+def api_delete_user_api_key(
     key_id: int,
     user: User = Depends(get_current_user_required),
     db: Session = Depends(get_db),

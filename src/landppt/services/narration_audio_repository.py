@@ -3,6 +3,7 @@ Narration Audio Repository
 Stores slide-level TTS audio cache entries.
 """
 
+import asyncio
 import time
 from typing import Optional, List
 
@@ -11,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from ..database.database import SessionLocal
 from ..database.models import NarrationAudio
+from ..utils.thread_pool import run_blocking_io
 
 
 class NarrationAudioRepository:
@@ -19,8 +21,17 @@ class NarrationAudioRepository:
         self._should_close_db = db is None
         if self.db is None:
             self.db = SessionLocal()
+        self._db_lock = asyncio.Lock()
 
-    async def get_cached_audio(
+    async def _run(self, func, *args, **kwargs):
+        """Run a blocking session call off the event loop, one at a time per repo."""
+        async with self._db_lock:
+            return await run_blocking_io(func, *args, **kwargs)
+
+    async def get_cached_audio(self, **kwargs) -> Optional[NarrationAudio]:
+        return await self._run(self._get_cached_audio_sync, **kwargs)
+
+    def _get_cached_audio_sync(
         self,
         *,
         project_id: str,
@@ -47,7 +58,10 @@ class NarrationAudioRepository:
             .first()
         )
 
-    async def upsert_audio(
+    async def upsert_audio(self, **kwargs) -> NarrationAudio:
+        return await self._run(self._upsert_audio_sync, **kwargs)
+
+    def _upsert_audio_sync(
         self,
         *,
         project_id: str,
@@ -62,7 +76,7 @@ class NarrationAudioRepository:
         duration_ms: Optional[int],
         cues_json: Optional[str] = None,
     ) -> NarrationAudio:
-        existing = await self.get_cached_audio(
+        existing = self._get_cached_audio_sync(
             project_id=project_id,
             slide_index=slide_index,
             language=language,
@@ -104,6 +118,9 @@ class NarrationAudioRepository:
         return row
 
     async def list_by_project(self, *, project_id: str, language: str = "zh") -> List[NarrationAudio]:
+        return await self._run(self._list_by_project_sync, project_id=project_id, language=language)
+
+    def _list_by_project_sync(self, *, project_id: str, language: str = "zh") -> List[NarrationAudio]:
         return (
             self.db.query(NarrationAudio)
             .filter(
@@ -117,6 +134,16 @@ class NarrationAudioRepository:
         )
 
     async def get_latest_for_slide(
+        self, *, project_id: str, slide_index: int, language: str = "zh"
+    ) -> Optional[NarrationAudio]:
+        return await self._run(
+            self._get_latest_for_slide_sync,
+            project_id=project_id,
+            slide_index=slide_index,
+            language=language,
+        )
+
+    def _get_latest_for_slide_sync(
         self, *, project_id: str, slide_index: int, language: str = "zh"
     ) -> Optional[NarrationAudio]:
         return (

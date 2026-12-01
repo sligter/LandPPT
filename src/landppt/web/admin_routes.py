@@ -872,7 +872,7 @@ async def list_users(
 
 
 @router.post("/api/users")
-async def create_user(
+def create_user(
     data: UserCreateRequest,
     db: Session = Depends(get_db),
     admin_user: User = Depends(get_admin_user_required)

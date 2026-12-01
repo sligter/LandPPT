@@ -2,8 +2,10 @@
 Authentication middleware for LandPPT
 """
 
+import asyncio
 from typing import Optional, Callable
 from fastapi import Request, Response, HTTPException, Depends
+from starlette.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 import logging
@@ -132,6 +134,30 @@ class AuthMiddleware:
 
         return None
 
+    def _resolve_request_user_from_db(self, request: Request) -> Optional[User]:
+        """Blocking DB lookup; must run in a worker thread, never on the event loop."""
+        db_gen = get_db()
+        try:
+            db = next(db_gen)
+            return self._resolve_request_user(request, db)
+        finally:
+            db_gen.close()
+
+    async def _authenticate_request(self, request: Request) -> Optional[User]:
+        """Resolve the request user: cache first, then the database in a worker thread."""
+        session_id = _extract_session_id(request)
+        has_api_key = _extract_api_key(request) is not None
+        if not session_id and not has_api_key:
+            # Anonymous request: nothing to look up, skip the database entirely.
+            return None
+
+        if session_id and not has_api_key:
+            user = await self._get_user_from_session_cache(session_id)
+            if user:
+                return user
+
+        return await run_in_threadpool(self._resolve_request_user_from_db, request)
+
     async def _get_user_from_session_cache(self, session_id: Optional[str]) -> Optional[User]:
         """Resolve a user from cached session state without touching the database."""
         normalized_session_id = str(session_id or "").strip()
@@ -167,6 +193,11 @@ class AuthMiddleware:
         path = request.url.path
         is_api_request = _is_api_path(path) or _extract_api_key(request) is not None
         session_cookie = request.cookies.get("session_id")
+        # Auth cache writes may be scheduled from threadpool code (this middleware's DB
+        # fallback, or sync route handlers); they need the app loop to land on.
+        bind_event_loop = getattr(self.auth_service, "bind_event_loop", None)
+        if bind_event_loop is not None:
+            bind_event_loop(asyncio.get_running_loop())
         try:
             # 模板层会读取 request.state.user，这里统一初始化，避免未设置时报错。
             request.state.user = None
@@ -175,31 +206,10 @@ class AuthMiddleware:
             if self.is_public_path(path):
                 if self.should_resolve_optional_user(path):
                     try:
-                        db = None
-                        db_gen = None
-
-                        def ensure_db():
-                            nonlocal db, db_gen
-                            if db is None:
-                                db_gen = get_db()
-                                db = next(db_gen)
-                            return db
-
-                        try:
-                            user: Optional[User] = None
-                            session_id = _extract_session_id(request)
-                            if session_id and _extract_api_key(request) is None:
-                                user = await self._get_user_from_session_cache(session_id)
-
-                            if not user:
-                                user = self._resolve_request_user(request, ensure_db())
-
-                            if user:
-                                request.state.user = user
-                                current_user_id.set(user.id)
-                        finally:
-                            if db is not None:
-                                db.close()
+                        user = await self._authenticate_request(request)
+                        if user:
+                            request.state.user = user
+                            current_user_id.set(user.id)
                     except Exception as exc:
                         # 公开页不应因可选登录态识别失败而中断访问。
                         logger.debug("Optional auth resolution failed for public path %s: %s", path, exc)
@@ -208,47 +218,26 @@ class AuthMiddleware:
                 return response
 
             try:
-                db = None
-                db_gen = None
+                user = await self._authenticate_request(request)
 
-                def ensure_db():
-                    nonlocal db, db_gen
-                    if db is None:
-                        db_gen = get_db()
-                        db = next(db_gen)
-                    return db
+                if not user:
+                    # Unauthenticated request
+                    if is_api_request:
+                        return Response(
+                            content='{"detail": "Authentication required"}',
+                            status_code=401,
+                            media_type="application/json"
+                        )
+                    else:
+                        response = RedirectResponse(url="/auth/login", status_code=302)
+                        # If cookie-based session is present but invalid, clear it.
+                        if session_cookie:
+                            response.delete_cookie("session_id")
+                        return response
 
-                try:
-                    user: Optional[User] = None
-                    session_id = _extract_session_id(request)
-                    if session_id and _extract_api_key(request) is None:
-                        user = await self._get_user_from_session_cache(session_id)
-
-                    if not user:
-                        user = self._resolve_request_user(request, ensure_db())
-
-                    if not user:
-                        # Unauthenticated request
-                        if is_api_request:
-                            return Response(
-                                content='{"detail": "Authentication required"}',
-                                status_code=401,
-                                media_type="application/json"
-                            )
-                        else:
-                            response = RedirectResponse(url="/auth/login", status_code=302)
-                            # If cookie-based session is present but invalid, clear it.
-                            if session_cookie:
-                                response.delete_cookie("session_id")
-                            return response
-
-                    # Add user to request state and request context
-                    request.state.user = user
-                    current_user_id.set(user.id)
-
-                finally:
-                    if db is not None:
-                        db.close()
+                # Add user to request state and request context
+                request.state.user = user
+                current_user_id.set(user.id)
 
             except Exception as e:
                 logger.error(f"Authentication middleware error: {e}")

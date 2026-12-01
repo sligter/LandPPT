@@ -148,3 +148,45 @@ async def test_auth_resolution_failure_keeps_auth_error_response(monkeypatch):
     )
     assert response.status_code == 500
     assert b"Authentication error" in response.body
+
+
+@pytest.mark.asyncio
+async def test_anonymous_request_does_not_open_database(monkeypatch):
+    middleware = AuthMiddleware()
+
+    def database_must_not_be_used():
+        raise AssertionError("anonymous requests must not touch the database")
+
+    monkeypatch.setattr(auth_middleware_module, "get_db", database_must_not_be_used)
+
+    response = await middleware(_build_request("/dashboard"), _fake_call_next)
+
+    assert response.status_code == 302
+    assert response.headers["location"] == "/auth/login"
+
+
+@pytest.mark.asyncio
+async def test_session_database_lookup_runs_off_event_loop_thread(monkeypatch):
+    import threading
+
+    loop_thread = threading.get_ident()
+    lookup_threads = []
+
+    class _ThreadRecordingAuthService(_FakeAuthService):
+        def get_user_by_session(self, db, session_id):
+            lookup_threads.append(threading.get_ident())
+            return super().get_user_by_session(db, session_id)
+
+    middleware = AuthMiddleware()
+    middleware.auth_service = _ThreadRecordingAuthService(user=_FakeUser(user_id=3))
+    monkeypatch.setattr(
+        middleware, "_get_user_from_session_cache", _fake_cached_session_none
+    )
+    monkeypatch.setattr(auth_middleware_module, "get_db", _fake_get_db)
+
+    request = _build_request("/dashboard", "session_id=valid-session")
+    response = await middleware(request, _fake_call_next)
+
+    assert response.status_code == 200
+    assert request.state.user.id == 3
+    assert lookup_threads and lookup_threads[0] != loop_thread

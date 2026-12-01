@@ -142,14 +142,27 @@ class AuthService:
         except Exception as exc:
             logger.debug("Auth cache background task failed: %s", exc)
 
+    def bind_event_loop(self, loop: asyncio.AbstractEventLoop) -> None:
+        """Remember the app loop so cache writes from worker threads can be scheduled on it."""
+        self._event_loop = loop
+
     def _schedule_cache_task(self, coro_factory) -> None:
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
+            loop = None
+
+        if loop is not None:
+            task = loop.create_task(coro_factory())
+            task.add_done_callback(self._log_background_task_result)
             return
 
-        task = loop.create_task(coro_factory())
-        task.add_done_callback(self._log_background_task_result)
+        # Called from a worker thread (e.g. auth DB lookup offloaded from the loop).
+        bound_loop = getattr(self, "_event_loop", None)
+        if bound_loop is None or bound_loop.is_closed() or not bound_loop.is_running():
+            return
+        future = asyncio.run_coroutine_threadsafe(coro_factory(), bound_loop)
+        future.add_done_callback(self._log_background_task_result)
 
     async def cache_session(self, session_id: str, user: User, expires_at: float) -> bool:
         """Persist session auth payload in cache for low-latency auth reads."""
