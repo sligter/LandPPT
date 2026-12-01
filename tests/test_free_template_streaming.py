@@ -98,6 +98,32 @@ async def test_stream_free_template_generation_emits_preview_and_persists_final_
 
 
 @pytest.mark.asyncio
+async def test_video_template_generation_sends_topic_evidence_and_custom_layout():
+    project = SimpleNamespace(
+        topic="极地科考路线",
+        outline={"slides": [{"title": "补给站改变了路线", "content_points": ["冻土区无法扎营"]}]},
+        confirmed_requirements={"content_mode": "video_explainer", "ppt_style": "general"},
+        requirements="标题放在左侧路线图旁",
+        description="面向高中地理社团",
+        project_metadata={"template_mode": "free"},
+    )
+    stub = _TemplateSelectionServiceStub(project)
+    service = TemplateSelectionService(stub)
+
+    events = [event async for event in service.stream_free_template_generation("proj12345678")]
+
+    request = stub.global_template_service.calls[0]
+    prompt = request["prompt"]
+    assert request["prompt_is_ready"] is True
+    assert events[-1]["type"] == "complete"
+    assert project.project_metadata["free_template_prompt"] == prompt
+    assert "浅暖底色" not in prompt
+    assert "风格偏好：general" not in prompt
+    for text in ("极地科考路线", "冻土区无法扎营", "标题放在左侧路线图旁", "面向高中地理社团", "版面结构"):
+        assert text in prompt
+
+
+@pytest.mark.asyncio
 async def test_stream_free_template_generation_reuses_existing_template_without_regenerating():
     project = SimpleNamespace(
         topic="流式模板",

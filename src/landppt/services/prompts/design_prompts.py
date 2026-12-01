@@ -119,7 +119,7 @@ class DesignPrompts:
     @staticmethod
     def _build_design_system_spec(video_mode: bool = False) -> str:
         anchors = (
-            "所有镜头共享标题、主图和字幕安全区锚点。"
+            "提取本项目母版特有的标题关系、边界和可复用视觉元素，标出底部字幕安全区；主视觉位置由每页内容决定。"
             if video_mode else "普通内容页标题区的位置和预留空间；首尾页、目录页的例外。"
         )
         return f"""只输出以下五项，每项 1–2 行，总计不超过 500 字：
@@ -152,8 +152,11 @@ class DesignPrompts:
         lines = [f"- {k}：{v}" for k, v in field_map.items() if v]
         if is_video_explainer(confirmed_requirements):
             lines.append(
-                "- 将每页设计成技术图解视频的一个镜头。底图和固定标题始终可见，画面留出字幕区。"
-                "需要逐步揭示时，把新增的图元或连线标为 data-video-step=\"1\" 到 \"4\"，同组共用序号。"
+                "- 沿用本项目母版的视觉语言和持久元素。根据本页的重点安排主视觉、正文和证据的位置，"
+                "连续说明同一对象时可沿用上一页构图。页标题和核心内容从首帧清晰可读，底部留出字幕安全区。"
+            )
+            lines.append(
+                "- 需要逐步揭示时，把新增的图元或连线标为 data-video-step=\"1\" 到 \"4\"，同组共用序号。"
                 "每组可在首个元素标注 data-video-cue=\"对应的简短口播词\"，由视频录制器安排露出。"
                 "HTML 本身保持所有图元可见以供静态阅读，避免另写自动播放脚本。"
             )

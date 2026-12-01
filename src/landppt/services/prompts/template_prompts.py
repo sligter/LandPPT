@@ -23,20 +23,33 @@ class TemplatePrompts:
     ) -> str:
         slides = outline.get("slides", [])
         topic = getattr(project, "topic", "") or outline.get("title", "")
-        style = requirements.get("custom_style_prompt") or "浅暖底色、石墨色字、低饱和青蓝细线"
-        audience = requirements.get("target_audience", "")
-        return f"""为技术图解视频制作一张可复用的 1280×720 镜头母版。
+        style = requirements.get("ppt_style")
+        project_context = {
+            "主题": topic,
+            "受众": requirements.get("target_audience") or requirements.get("custom_audience"),
+            "项目说明": requirements.get("description"),
+            "用户补充要求": requirements.get("requirements"),
+            "风格偏好": style if style not in ("general", "custom") else None,
+            "画面设计要求": requirements.get("custom_style_prompt"),
+        }
+        context = "\n".join(f"{label}：{value}" for label, value in project_context.items() if value)
+        content_samples = "\n".join(TemplatePrompts.build_outline_slide_lines(slides)) or "（暂无）"
+        return f"""为这期讲解 PPT 从头设计一张只在本项目内复用的 HTML 母版。
 
-主题：{topic}
-受众：{audience}
-设计要求：{style}
-镜头顺序：
+{context}
+
+逐页大纲：
 {TemplatePrompts._build_compact_outline_summary(slides)}
+内容摘录：
+{content_samples}
 
-每个镜头共享固定标题锚点和尽可能大的连续图解区。底部留出约 15% 的字幕安全区。
-让图中的对象、标签和连线承载叙事，母版只提供底色、字号、色板和间距。省去页码、横幅、徽章与装饰区块。
-输出自包含的 HTML 和 CSS，根容器使用 position:relative 和 overflow:hidden。
-标题和图解区分别使用 `{{{{ page_title }}}}` 和 `{{{{ page_content }}}}` 占位，只放一份，不写示例文案或模板控制语法。
+优先落实用户指定的风格和版式。其余设计从这期内容中推导：选出最能说明主题的对象、证据或关系，构思与之呼应的视觉表达，并把它写入母版的 HTML 结构和 CSS。
+按主题决定标题锚点、主视觉与版面分区的关系，以及配色、字体层级、背景和留白。主题差异应体现在母版的版面结构和阅读路径上，避免只换颜色和纹理或默认使用顶部标题加下方图解区。
+保留能代表本期的跨页视觉元素，并让内容容器支持证据、引语、图解和其他表述按需变化。装饰应有内容依据，且不能占用正文空间。
+
+画布固定为 1280×720，底部约 15% 留作字幕安全区；标题、正文及关键图形均放在安全区之外。
+输出自包含的 HTML 和 CSS，根容器使用 position:relative 和 overflow:hidden。省去页码及无内容作用的徽章、标语。
+标题和正文容器分别使用 `{{{{ page_title }}}}` 和 `{{{{ page_content }}}}` 占位，各出现一次，不写示例文案或模板控制语法。
 只输出 HTML 代码块。"""
 
     @staticmethod

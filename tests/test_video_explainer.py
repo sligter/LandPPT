@@ -87,7 +87,8 @@ def test_video_template_and_slide_design_use_shared_explainer_rules():
     project = SimpleNamespace(topic="缓存")
     outline = {"slides": [{"title": "旧库存从哪来？", "slide_type": "content"}]}
     prompt = template_service._build_free_template_prompt(project, outline, VIDEO_REQUIREMENTS)
-    assert "{{ page_content }}" in prompt
+    assert prompt.count("{{ page_title }}") == 1
+    assert prompt.count("{{ page_content }}") == 1
     assert "旧库存从哪来？" in prompt
     assert "字幕安全区" in prompt
     assert "青蓝连线" in prompt
@@ -102,10 +103,12 @@ def test_video_template_and_slide_design_use_shared_explainer_rules():
     )
     assert "data-video-step" in final_prompt
     assert "青蓝连线" in final_prompt
+    assert "根据本页的重点安排主视觉、正文和证据的位置" in final_prompt
     design_system = DesignPrompts.get_global_visual_constitution_prompt(
         VIDEO_REQUIREMENTS, "<main></main>", 3,
     )
-    assert "所有镜头共享标题、主图和字幕安全区锚点" in design_system
+    assert "本项目母版特有的标题关系" in design_system
+    assert "主视觉位置由每页内容决定" in design_system
 
 
 def test_narration_uses_the_scene_cues_in_order():
