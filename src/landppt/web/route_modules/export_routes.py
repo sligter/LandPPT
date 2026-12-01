@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from ...auth.middleware import get_current_user_required
 from ...core.config import app_config
+from ...core.process_role import offload_heavy_work
 from ...database.models import User
 from ...services.pdf_to_pptx_converter import get_pdf_to_pptx_converter
 from ...services.pyppeteer_pdf_converter import get_pdf_converter
@@ -140,6 +141,55 @@ async def download_artifact(
     return await _stream_artifact_response(artifact)
 
 
+SYNC_EXPORT_WAIT_SECONDS = 600
+SYNC_EXPORT_POLL_SECONDS = 1.0
+
+
+async def _export_pdf_via_worker(project, user: User, individual: bool):
+    """Queue mode: render on a worker, wait here, then stream the stored artifact.
+
+    Keeps the synchronous download contract of GET /export/pdf without running
+    Chromium in the web process.
+    """
+    import asyncio
+
+    from ...services.background_tasks import TaskStatus, get_task_manager
+
+    task_manager = get_task_manager()
+    task_id = await task_manager.submit_queued_task(
+        task_type="pdf_generation",
+        metadata={
+            "project_id": project.project_id,
+            "project_topic": project.topic,
+            "slide_count": len(project.slides_data),
+            "user_id": user.id,
+            "individual": bool(individual),
+        },
+    )
+    deadline = time.monotonic() + SYNC_EXPORT_WAIT_SECONDS
+    while time.monotonic() < deadline:
+        task = await task_manager.get_task_async(task_id)
+        if task and task.status == TaskStatus.COMPLETED:
+            result = task.result if isinstance(task.result, dict) else {}
+            artifact = None
+            if result.get("artifact_id"):
+                artifact = await get_artifact_service().get_artifact(str(result["artifact_id"]))
+            if artifact is None:
+                raise HTTPException(status_code=500, detail="PDF generation failed")
+            return await _stream_artifact_response(
+                artifact, extra_headers={"X-PDF-Generator": "Pyppeteer", "X-Task-Id": task_id}
+            )
+        if task and task.status in (TaskStatus.FAILED, TaskStatus.CANCELLED):
+            raise HTTPException(status_code=500, detail=task.error or "PDF generation failed")
+        await asyncio.sleep(SYNC_EXPORT_POLL_SECONDS)
+
+    raise HTTPException(
+        status_code=504,
+        detail=f"PDF generation is still running; poll /api/landppt/tasks/{task_id}",
+        headers={"X-Task-Id": task_id},
+    )
+
+
 @router.get("/api/projects/{project_id}/export/pdf")
 async def export_project_pdf(
     project_id: str,
@@ -163,6 +213,9 @@ async def export_project_pdf(
                 status_code=503,
                 detail="PDF generation service unavailable. Please ensure Pyppeteer is installed: pip install pyppeteer"
             )
+
+        if offload_heavy_work():
+            return await _export_pdf_via_worker(project, user, individual)
 
         # Create temp file in thread pool to avoid blocking
         temp_pdf_path = await run_blocking_io(

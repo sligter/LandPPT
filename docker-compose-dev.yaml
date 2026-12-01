@@ -131,7 +131,11 @@ services:
     command: ["python", "-m", "landppt.cli", "worker", "--queue", "${TASK_QUEUE_NAME:-default}"]
     shm_size: ${LANDPPT_SHM_SIZE:-2gb}
     volumes: *landppt-volumes
-    environment: *landppt-env
+    environment:
+      <<: *landppt-env
+      # Slots per worker container; total = replicas x slots (scale with --scale worker=N).
+      TASK_WORKER_CONCURRENCY: ${TASK_WORKER_CONCURRENCY:-1}
+      TASK_WORKER_RENDER_CONCURRENCY: ${TASK_WORKER_RENDER_CONCURRENCY:-2}
     depends_on: *landppt-depends-on
     healthcheck:
       disable: true

@@ -28,3 +28,25 @@ def get_handler(task_type: str) -> TaskHandler:
     except KeyError as exc:
         raise KeyError(f"No worker handler registered for task type: {task_type}") from exc
 
+
+
+RenderJobHandler = Callable[[dict], Awaitable[None]]
+
+_RENDER_JOB_HANDLERS: dict[str, RenderJobHandler] = {}
+
+
+def render_job_handler(job_type: str):
+    def decorator(func: RenderJobHandler) -> RenderJobHandler:
+        _RENDER_JOB_HANDLERS[job_type] = func
+        return func
+
+    return decorator
+
+
+def get_render_job_handler(job_type: str) -> RenderJobHandler:
+    if job_type not in _RENDER_JOB_HANDLERS:
+        import landppt.tasks.handlers.render_jobs  # noqa: F401
+    try:
+        return _RENDER_JOB_HANDLERS[job_type]
+    except KeyError as exc:
+        raise KeyError(f"No worker handler registered for render job type: {job_type}") from exc

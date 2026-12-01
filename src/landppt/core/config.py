@@ -660,6 +660,12 @@ class AppConfig(BaseSettings):
     task_execution_mode: str = Field(default="inline", env="TASK_EXECUTION_MODE")  # inline, queue
     task_queue_name: str = Field(default="default", env="TASK_QUEUE_NAME")
     task_worker_poll_timeout_seconds: int = Field(default=5, env="TASK_WORKER_POLL_TIMEOUT_SECONDS")
+    # Per-worker parallelism. Total capacity = worker replicas x these values.
+    # Heavy tasks (exports, video, agents) share TASK_WORKER_CONCURRENCY slots; short
+    # interactive renders (project covers) use a separate lane so they never wait
+    # behind a long export.
+    task_worker_concurrency: int = Field(default=1, env="TASK_WORKER_CONCURRENCY")
+    task_worker_render_concurrency: int = Field(default=2, env="TASK_WORKER_RENDER_CONCURRENCY")
     
     # Credits System Configuration
     enable_credits_system: bool = Field(default=False, env="ENABLE_CREDITS_SYSTEM")

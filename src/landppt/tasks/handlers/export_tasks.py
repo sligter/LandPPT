@@ -61,7 +61,10 @@ async def export_pdf(task) -> dict:
     temp_pdf_path = tempfile.NamedTemporaryFile(suffix=".pdf", delete=False).name
     try:
         await _set_progress(task.task_id, 5)
-        success = await _generate_pdf_with_pyppeteer(project, temp_pdf_path, individual=False)
+        metadata = task.metadata if isinstance(task.metadata, dict) else {}
+        success = await _generate_pdf_with_pyppeteer(
+            project, temp_pdf_path, individual=bool(metadata.get("individual"))
+        )
         if not success or not os.path.exists(temp_pdf_path):
             return {"success": False, "error": "PDF generation failed"}
         artifact_id = await _save_artifact(

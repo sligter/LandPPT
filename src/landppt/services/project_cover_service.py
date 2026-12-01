@@ -17,6 +17,8 @@ logger = logging.getLogger(__name__)
 CACHE_TTL = 24 * 60 * 60
 MAX_CACHE_BYTES = 256 * 1024 * 1024
 FAILURE_TTL = 60
+# Queue mode: how often the web process checks the shared cache for a worker render.
+REMOTE_POLL_INTERVAL = 0.25
 RENDER_TIMEOUT = 20
 RESPONSE_TIMEOUT = 30
 
@@ -26,11 +28,18 @@ class ProjectCoverService:
         self,
         cache_dir: Path | None = None,
         renderer: Callable[[CoverSource, str], Awaitable[bytes]] | None = None,
+        offload: Callable[[], bool] | None = None,
     ) -> None:
         # data is private and persistent in both local and Docker deployments.
         # temp is deliberately avoided: it can be exposed by a static mount.
         self.cache_dir = cache_dir or Path("data/project-covers")
         self.renderer = renderer or self._render
+        # In a queue-mode web process, Chromium runs on workers, not here.
+        if offload is None:
+            from ..core.process_role import offload_heavy_work
+
+            offload = offload_heavy_work
+        self._offload = offload
         self._slots = asyncio.Semaphore(2)
         self._pending: dict[Path, asyncio.Task] = {}
         self._failed: dict[Path, float] = {}
@@ -81,6 +90,8 @@ class ProjectCoverService:
     async def _generate(
         self, source: CoverSource, path: Path, base_url: str
     ) -> bytes | None:
+        if self._offload():
+            return await self._generate_on_worker(source, path, base_url)
         try:
             async with self._slots:
                 if self._fresh(path):
@@ -111,6 +122,48 @@ class ProjectCoverService:
                 self._failed.pop(next(iter(self._failed)))
             self._failed[path] = now + FAILURE_TTL
             return None
+
+    async def _generate_on_worker(
+        self, source: CoverSource, path: Path, base_url: str
+    ) -> bytes | None:
+        """Ask a worker to render, then wait for the file in the shared cache dir.
+
+        Web and worker must share ``cache_dir`` (the ``data`` volume in compose).
+        A timeout is not recorded as a failure: the worker may still finish, and
+        the next request then reads the cached file.
+        """
+        from ..tasks.queue import enqueue_render_job
+
+        try:
+            await enqueue_render_job(
+                "project_cover_render",
+                {
+                    "project_id": source.project_id,
+                    "user_id": source.user_id,
+                    "version": source.version,
+                    "base_url": base_url,
+                },
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Cannot queue cover render: %s", type(exc).__name__)
+            return None
+
+        deadline = time.monotonic() + RESPONSE_TIMEOUT
+        while time.monotonic() < deadline:
+            if self._fresh(path):
+                try:
+                    return await asyncio.to_thread(path.read_bytes)
+                except OSError:
+                    pass
+            await asyncio.sleep(REMOTE_POLL_INTERVAL)
+        return None
+
+    async def render_for_worker(self, source: CoverSource, base_url: str) -> None:
+        """Worker side of ``_generate_on_worker``: render into the shared cache."""
+        path = self._path(source)
+        if self._fresh(path) or self._failed.get(path, 0) > time.monotonic():
+            return
+        await self._generate(source, path, base_url)
 
     def _store(self, path: Path, image: bytes) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
