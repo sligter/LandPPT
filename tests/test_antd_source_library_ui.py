@@ -321,7 +321,9 @@ def test_clear_last_project_on_last_page_returns_to_valid_page_and_restores_focu
     ).click()
     drawer = page.get_by_role("dialog", name="管理参考资料", exact=True)
     remove = drawer.get_by_role("button", name="移除已存附件")
-    for _ in range(remove.count()):
+    attachment_count = state["source_projects"][-1]["file_count"]
+    expect(remove).to_have_count(attachment_count)
+    for _ in range(attachment_count):
         remove.first.click()
     drawer.get_by_role("textbox", name="参考资料链接", exact=True).fill("")
     drawer.get_by_role("button", name="保存资料", exact=True).click()
