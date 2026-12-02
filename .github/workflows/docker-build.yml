@@ -179,17 +179,85 @@ jobs:
           echo "**Argo CD image tag:** \`git-${{ github.sha }}\`" >> $GITHUB_STEP_SUMMARY
 
   update-deployment:
-    name: Update both Argo CD images
+    name: Publish deployment image versions
     runs-on: ubuntu-latest
     needs: build
     if: github.event_name != 'pull_request' && github.event.inputs.push_image != 'false' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
     permissions:
       contents: write
+      packages: read
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.ref_name }}
+      - name: Check whether the built commit is still current
+        id: source
+        run: |
+          if [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Skipping deployment of a superseded commit."
+          fi
+      - name: Set up Docker Buildx for production promotion
+        if: steps.source.outputs.current == 'true' && github.ref == 'refs/heads/master'
+        uses: docker/setup-buildx-action@v3
+      - name: Log in to GHCR for production promotion
+        if: steps.source.outputs.current == 'true' && github.ref == 'refs/heads/master'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Promote both published digests to the production branch
+        if: steps.source.outputs.current == 'true' && github.ref == 'refs/heads/master'
+        run: |
+          set -euo pipefail
+          repository="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
+          tag="git-${GITHUB_SHA}"
+          digest() {
+            docker buildx imagetools inspect --format '{{json .Manifest}}' "$1" | jq -er '.digest'
+          }
+          app_digest="$(digest "$repository/landppt:$tag")"
+          renderer_digest="$(digest "$repository/landppt-pptx-renderer:$tag")"
+
+          git fetch --no-tags origin refs/heads/deploy/production
+          deployment_dir="$RUNNER_TEMP/landppt-production"
+          git worktree add --detach "$deployment_dir" FETCH_HEAD
+          python3 - "$deployment_dir/compose.yaml" "$repository" "$app_digest" "$renderer_digest" <<'PY'
+          import json
+          from pathlib import Path
+          import re
+          import sys
+
+          manifest, repository, app_digest, renderer_digest = sys.argv[1:]
+          for digest in (app_digest, renderer_digest):
+              if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+                  raise SystemExit("Invalid published image digest")
+          path = Path(manifest)
+          config = json.loads(path.read_text(encoding="utf-8"))
+          for service in ("landppt-web", "landppt-web-2", "landppt-worker"):
+              config["services"][service]["image"] = f"{repository}/landppt@{app_digest}"
+          config["services"]["landppt-pptx-renderer"]["image"] = (
+              f"{repository}/landppt-pptx-renderer@{renderer_digest}"
+          )
+          path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+          PY
+          git -C "$deployment_dir" add compose.yaml
+          if git -C "$deployment_dir" diff --cached --quiet; then
+            echo "Production already references both published digests."
+            exit 0
+          fi
+          current_source="$(git ls-remote --exit-code origin refs/heads/master | cut -f1)"
+          if [[ "$current_source" != "$GITHUB_SHA" ]]; then
+            echo "Skipping production promotion of a superseded commit."
+            exit 0
+          fi
+          git -C "$deployment_dir" -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "chore(deploy): promote ${GITHUB_SHA} to production"
+          git -C "$deployment_dir" push origin HEAD:refs/heads/deploy/production
       - name: Update image tags after both images are published
+        if: ${{ !cancelled() && steps.source.outputs.current == 'true' }}
         env:
           IMAGE_TAG: git-${{ github.sha }}
           VALUES_FILE: helm/landppt/values-argocd.yaml
