@@ -1,0 +1,6 @@
+name: landppt
+compose_files: [compose.yaml]
+prune_images: false
+remove_orphans: false
+timeout: 4m
+profiles: [worker]

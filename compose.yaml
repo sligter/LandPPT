@@ -1,0 +1,459 @@
+{
+  "name": "landppt",
+  "services": {
+    "landppt-postgresql": {
+      "image": "landppt-runtime/postgresql:k8s-cutover",
+      "restart": "unless-stopped",
+      "cpus": 2.0,
+      "mem_limit": "3g",
+      "stop_grace_period": "30s",
+      "command": [
+        "-c",
+        "checkpoint_completion_target=0.9",
+        "-c",
+        "effective_cache_size=2GB",
+        "-c",
+        "effective_io_concurrency=200",
+        "-c",
+        "maintenance_work_mem=256MB",
+        "-c",
+        "max_connections=300",
+        "-c",
+        "max_wal_size=2GB",
+        "-c",
+        "min_wal_size=512MB",
+        "-c",
+        "random_page_cost=1.1",
+        "-c",
+        "shared_buffers=768MB",
+        "-c",
+        "wal_compression=on",
+        "-c",
+        "work_mem=8MB"
+      ],
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "/srv/landppt-compose/data/data-landppt-postgresql-0",
+          "target": "/var/lib/postgresql/data",
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "env_file": [
+        "/srv/landppt-compose/runtime/postgres.doco.env"
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "pg_isready",
+          "-h",
+          "127.0.0.1",
+          "-U",
+          "landppt",
+          "-d",
+          "landppt"
+        ],
+        "interval": "10s",
+        "timeout": "5s",
+        "retries": 6,
+        "start_period": "15s"
+      },
+      "pull_policy": "never",
+      "labels": {
+        "com.landppt.lifecycle": "production"
+      }
+    },
+    "landppt-minio": {
+      "image": "minio/minio:RELEASE.2025-04-22T22-12-26Z",
+      "restart": "unless-stopped",
+      "cpus": 1.0,
+      "mem_limit": "2g",
+      "stop_grace_period": "30s",
+      "command": [
+        "server",
+        "/data",
+        "--console-address",
+        ":9001"
+      ],
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "/srv/landppt-compose/data/data-landppt-minio-0",
+          "target": "/data",
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "env_file": [
+        "/srv/landppt-compose/runtime/minio.doco.env"
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "curl",
+          "-fsS",
+          "http://127.0.0.1:9000/minio/health/ready"
+        ],
+        "interval": "10s",
+        "timeout": "5s",
+        "retries": 6,
+        "start_period": "15s"
+      },
+      "pull_policy": "never",
+      "labels": {
+        "com.landppt.lifecycle": "production"
+      }
+    },
+    "landppt-valkey": {
+      "image": "landppt-runtime/valkey:k8s-cutover",
+      "restart": "unless-stopped",
+      "cpus": 1.0,
+      "mem_limit": "1g",
+      "stop_grace_period": "30s",
+      "command": [
+        "valkey-server",
+        "--appendonly",
+        "yes",
+        "--maxmemory",
+        "768mb",
+        "--maxmemory-policy",
+        "allkeys-lru"
+      ],
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "/srv/landppt-compose/data/data-landppt-valkey-0",
+          "target": "/data",
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "valkey-cli",
+          "ping"
+        ],
+        "interval": "10s",
+        "timeout": "5s",
+        "retries": 6,
+        "start_period": "15s"
+      },
+      "pull_policy": "never",
+      "labels": {
+        "com.landppt.lifecycle": "production"
+      }
+    },
+    "landppt-web": {
+      "image": "ghcr.io/sligter/landppt@sha256:b107d478595a3a470970462d44e5a0abdd21d7bcf63efc2cc09a32144bf2a036",
+      "restart": "unless-stopped",
+      "cpus": 2.0,
+      "mem_limit": "4g",
+      "stop_grace_period": "30s",
+      "env_file": [
+        "/srv/landppt-compose/runtime/app.doco.env"
+      ],
+      "shm_size": "4g",
+      "depends_on": {
+        "landppt-postgresql": {
+          "condition": "service_healthy"
+        },
+        "landppt-minio": {
+          "condition": "service_healthy"
+        },
+        "landppt-valkey": {
+          "condition": "service_healthy"
+        }
+      },
+      "user": "10001:10001",
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "cap_drop": [
+        "ALL"
+      ],
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "/srv/landppt-compose/data/landppt-pptx-spool",
+          "target": "/app/pptx-render-spool",
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "/srv/landppt-compose/data/landppt-data",
+          "target": "/app/data",
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "/srv/landppt-compose/data/landppt-uploads",
+          "target": "/app/uploads",
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "/srv/landppt-compose/data/landppt-reports",
+          "target": "/app/research_reports",
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "/srv/landppt-compose/data/landppt-cache",
+          "target": "/app/temp",
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "/srv/landppt-compose/data/landppt-lib",
+          "target": "/app/lib",
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "ports": [
+        "127.0.0.1:30602:8000"
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).close()"
+        ],
+        "interval": "10s",
+        "timeout": "5s",
+        "retries": 6,
+        "start_period": "15s"
+      },
+      "pull_policy": "missing",
+      "labels": {
+        "com.landppt.lifecycle": "production"
+      }
+    },
+    "landppt-web-2": {
+      "image": "ghcr.io/sligter/landppt@sha256:b107d478595a3a470970462d44e5a0abdd21d7bcf63efc2cc09a32144bf2a036",
+      "restart": "unless-stopped",
+      "cpus": 2.0,
+      "mem_limit": "4g",
+      "stop_grace_period": "30s",
+      "env_file": [
+        "/srv/landppt-compose/runtime/app.doco.env"
+      ],
+      "shm_size": "4g",
+      "depends_on": {
+        "landppt-postgresql": {
+          "condition": "service_healthy"
+        },
+        "landppt-minio": {
+          "condition": "service_healthy"
+        },
+        "landppt-valkey": {
+          "condition": "service_healthy"
+        }
+      },
+      "user": "10001:10001",
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "cap_drop": [
+        "ALL"
+      ],
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "/srv/landppt-compose/data/landppt-pptx-spool",
+          "target": "/app/pptx-render-spool",
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "/srv/landppt-compose/data/landppt-data",
+          "target": "/app/data",
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "/srv/landppt-compose/data/landppt-uploads",
+          "target": "/app/uploads",
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "/srv/landppt-compose/data/landppt-reports",
+          "target": "/app/research_reports",
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "/srv/landppt-compose/data/landppt-cache",
+          "target": "/app/temp",
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "/srv/landppt-compose/data/landppt-lib",
+          "target": "/app/lib",
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "ports": [
+        "127.0.0.1:30603:8000"
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).close()"
+        ],
+        "interval": "10s",
+        "timeout": "5s",
+        "retries": 6,
+        "start_period": "15s"
+      },
+      "pull_policy": "missing",
+      "labels": {
+        "com.landppt.lifecycle": "production"
+      }
+    },
+    "landppt-worker": {
+      "image": "ghcr.io/sligter/landppt@sha256:b107d478595a3a470970462d44e5a0abdd21d7bcf63efc2cc09a32144bf2a036",
+      "restart": "unless-stopped",
+      "cpus": 2.0,
+      "mem_limit": "4g",
+      "stop_grace_period": "30s",
+      "env_file": [
+        "/srv/landppt-compose/runtime/app.doco.env"
+      ],
+      "shm_size": "4g",
+      "depends_on": {
+        "landppt-postgresql": {
+          "condition": "service_healthy"
+        },
+        "landppt-minio": {
+          "condition": "service_healthy"
+        },
+        "landppt-valkey": {
+          "condition": "service_healthy"
+        }
+      },
+      "user": "10001:10001",
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "cap_drop": [
+        "ALL"
+      ],
+      "entrypoint": [
+        "python",
+        "-m",
+        "landppt.cli",
+        "worker",
+        "--queue",
+        "default"
+      ],
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "/srv/landppt-compose/data/landppt-pptx-spool",
+          "target": "/app/pptx-render-spool",
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "profiles": [
+        "worker"
+      ],
+      "pull_policy": "missing",
+      "labels": {
+        "com.landppt.lifecycle": "production"
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "python",
+          "-c",
+          "import os; from pathlib import Path; from valkey import Valkey; assert b\"landppt.cli\" in Path(\"/proc/1/cmdline\").read_bytes().split(bytes([0])); assert Valkey.from_url(os.environ[\"VALKEY_URL\"], socket_connect_timeout=3, socket_timeout=3).ping()"
+        ],
+        "interval": "30s",
+        "timeout": "5s",
+        "start_period": "15s",
+        "retries": 3
+      }
+    },
+    "landppt-pptx-renderer": {
+      "image": "ghcr.io/sligter/landppt-pptx-renderer@sha256:3ac808e7b908b9003b03491399df80dd5c6d9952ab320d232c1eac501fd68434",
+      "restart": "unless-stopped",
+      "cpus": 1.0,
+      "mem_limit": "1g",
+      "stop_grace_period": "30s",
+      "user": "10001:10001",
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "cap_drop": [
+        "ALL"
+      ],
+      "read_only": true,
+      "network_mode": "none",
+      "tmpfs": [
+        "/tmp:size=512m,mode=1777"
+      ],
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "/srv/landppt-compose/data/landppt-pptx-spool",
+          "target": "/spool",
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "python",
+          "-c",
+          "import os; assert os.access('/spool', os.W_OK)"
+        ],
+        "interval": "10s",
+        "timeout": "3s",
+        "retries": 6,
+        "start_period": "15s"
+      },
+      "pull_policy": "missing",
+      "labels": {
+        "com.landppt.lifecycle": "production"
+      }
+    }
+  }
+}
