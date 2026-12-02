@@ -1,12 +1,12 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Button, ConfigProvider, Tooltip } from 'antd';
+import { Button, ConfigProvider } from 'antd';
 import { MoonOutlined, SunOutlined } from '@ant-design/icons';
 import zhCN from 'antd/locale/zh_CN';
 import { applyAppearance, appearanceStorageKey, buildTheme, currentAppearance, storedAppearance, type Appearance } from '../theme';
 
 const AppearanceContext = createContext<{ mode: Appearance; toggle(): void }>({ mode: 'dark', toggle() {} });
 
-// Owns the dark / 可可蛋白 choice: native CSS follows the <html> attribute and
+// Native CSS follows the <html> attribute and
 // Ant tokens are rebuilt from the same design-tokens.css values.
 export function AppearanceProvider({ children }: { children: ReactNode }) {
   const [mode, setMode] = useState<Appearance>(currentAppearance);
@@ -26,6 +26,13 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
 
 export function AppearanceToggle({ className }: { className?: string }) {
   const { mode, toggle } = useContext(AppearanceContext);
-  const label = mode === 'light' ? '切换到深色模式' : '切换到浅色模式（可可蛋白）';
-  return <Tooltip title={label}><Button type="text" className={className} aria-label={label} aria-pressed={mode === 'light'} icon={mode === 'light' ? <MoonOutlined aria-hidden /> : <SunOutlined aria-hidden />} onClick={toggle} /></Tooltip>;
+  const label = mode === 'light' ? '切换到深色模式' : '切换到浅色模式';
+  return <Button
+    type="text"
+    className={className}
+    aria-label={label}
+    aria-pressed={mode === 'light'}
+    icon={mode === 'light' ? <MoonOutlined aria-hidden /> : <SunOutlined aria-hidden />}
+    onClick={toggle}
+  />;
 }

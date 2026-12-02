@@ -124,6 +124,7 @@
   .create-project-page .ant-tabs-tab, .create-project-page .ant-collapse-header { min-height: 44px; }
 }
 body { margin: 0; background: var(--lp-elevated); color: var(--lp-text); font: 14px/1.6 "PingFang SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+:root[data-theme="light"] body { background-color: var(--lp-bg); }
 body, button, input, textarea { -webkit-font-smoothing: antialiased; }
 a { color: var(--lp-text); text-decoration: none; }
 a:hover { text-decoration: underline; }

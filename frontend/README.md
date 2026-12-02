@@ -161,12 +161,13 @@ through the desktop rail, dashboard composer, page actions and mobile drawer.
 
 ## Shared appearance and workspace layout
 
-`static/css/shared/design-tokens.css` is the palette contract for React, Jinja,
-native controls and account forms. Ant uses `darkAlgorithm` and CSS variables;
-the shared tokens reserve a light palette via `data-theme="light"`. Surface
-levels, borders and readable secondary text replace the old light overrides.
-Primary controls use a light fill, dark text and pill corners; panels use 16px
-corners. Slide iframe documents and the login brand illustration own their art.
+`static/css/shared/design-tokens.css` defines the palette for React, Jinja,
+native controls and account forms. The header button switches between dark and
+light, and the saved setting applies before first paint. Ant reads the shared
+CSS variables and uses the corresponding theme algorithm. The light palette uses
+white backgrounds, neutral gray controls and a near-black primary fill.
+Primary controls have pill corners and panels use 16px corners. Slide iframe
+documents and the login brand illustration have their own palettes.
 
 The sidebar uses `BrandSymbol`, a font-independent SVG LP monogram with an
 angled L terminal and a play-shaped counter in the P. Its 30px tile follows the

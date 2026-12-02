@@ -46,23 +46,22 @@
   --border-radius-md: var(--lp-radius-control);
 }
 
-/* Light appearance "可可蛋白" (cocoa meringue): cream surfaces, cocoa ink.
-   Selected by static/js/shared/theme-init.js before first paint. */
+/* Neutral white light appearance, applied before first paint by theme-init.js. */
 :root[data-theme="light"] {
   color-scheme: light;
-  --lp-bg: #f3ebe1;
-  --lp-surface: #fffaf4;
-  --lp-elevated: #f7efe5;
-  --lp-hover: #ede1d3;
-  --lp-border: #e2d3c2;
-  --lp-border-strong: #9a7f69;
-  --lp-divider: #3a281e14;
-  --lp-text: #3a281e;
-  --lp-secondary: #6b5243;
-  --lp-muted: #735a4b;
-  --lp-disabled: #b3a08f;
-  --lp-primary: #6b4430;
-  --lp-on-primary: #fffaf4;
+  --lp-bg: #ffffff;
+  --lp-surface: #ffffff;
+  --lp-elevated: #f5f5f5;
+  --lp-hover: #ededed;
+  --lp-border: #dedede;
+  --lp-border-strong: #767676;
+  --lp-divider: #00000014;
+  --lp-text: #242424;
+  --lp-secondary: #525252;
+  --lp-muted: #666666;
+  --lp-disabled: #a3a3a3;
+  --lp-primary: #111111;
+  --lp-on-primary: #ffffff;
   --lp-accent: #87560a;
   --lp-accent-bg: #f8e8c8;
   --lp-success: #2e6a39;
@@ -71,6 +70,6 @@
   --lp-danger-bg: #fbe6df;
   --lp-info: #3b5b82;
   --lp-info-bg: #e7edf4;
-  --lp-mask: #3a281e73;
-  --lp-overlay: #3a281e24;
+  --lp-mask: #00000073;
+  --lp-overlay: #00000024;
 }
