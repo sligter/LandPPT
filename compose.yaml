@@ -388,6 +388,14 @@
           "bind": {
             "create_host_path": false
           }
+        },
+        {
+          "type": "bind",
+          "source": "/srv/landppt-compose/data/landppt-data",
+          "target": "/app/data",
+          "bind": {
+            "create_host_path": false
+          }
         }
       ],
       "profiles": [
