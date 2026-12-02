@@ -386,7 +386,7 @@ async def test_video_outline_stream_receives_research_and_visual_direction(monke
         confirmed_requirements={
             "content_mode": "video_explainer",
             "custom_style_prompt": "浅底色和青蓝细线",
-            "page_count_settings": {"mode": "fixed", "fixed_pages": 1},
+            "page_count_settings": {"mode": "fixed", "fixed_pages": 3},
         },
         project_metadata={"network_mode": True},
         todo_board=None,
@@ -400,7 +400,12 @@ async def test_video_outline_stream_receives_research_and_visual_direction(monke
 
     async def stream(role, *, prompt, system_prompt, temperature):
         prompts.append((role, prompt, system_prompt))
-        yield '{"title":"缓存一致性","slides":[{"page_number":1,"title":"为什么读到旧值？","slide_type":"content"}]}'
+        yield (
+            '{"title":"缓存一致性","slides":['
+            '{"page_number":1,"title":"为什么读到旧值？","slide_type":"title"},'
+            '{"page_number":2,"title":"读请求回填旧值","slide_type":"content"},'
+            '{"page_number":3,"title":"先写数据库，再删缓存","slide_type":"conclusion"}]}'
+        )
 
     async def parse(content, current_project, requirements):
         import json
@@ -418,10 +423,13 @@ async def test_video_outline_stream_receives_research_and_visual_direction(monke
 
     role, prompt, system_prompt = prompts[0]
     assert role == "outline"
-    for context in ("从库存读写讲起", "浅底色和青蓝细线", "缓存一致性研究", "恰好1镜"):
+    for context in ("从库存读写讲起", "浅底色和青蓝细线", "缓存一致性研究", "恰好3镜"):
         assert context in prompt
     assert "技术图解视频" in system_prompt
     assert project.outline["metadata"]["research_sources"] == 1
+    assert [slide["slide_type"] for slide in project.outline["slides"]] == [
+        "title", "content", "conclusion",
+    ]
     assert all('"content":' not in event for event in events)
     assert any('"done": true' in event for event in events)
 

@@ -14,7 +14,12 @@ from ...api.models import PPTGenerationRequest
 from ...auth.middleware import get_current_user_required
 from ...database.models import User
 from ...services.slide.svg_page.render_mode import normalize_render_mode
-from ...services.video_explainer import VIDEO_EXPLAINER, ContentMode
+from ...services.video_explainer import (
+    VIDEO_EXPLAINER,
+    VIDEO_EXPLAINER_PAGE_COUNT_ERROR,
+    ContentMode,
+    video_explainer_has_page_budget,
+)
 from ...services.template_package.outline_reference import (
     PREFERENCE_KEY, REFERENCE_KEY, load_package_preference,
 )
@@ -282,6 +287,10 @@ async def web_create_project_and_confirm(
                 {"status": "error", "message": "视频图解模式使用主题和制作要求生成 HTML 镜头"},
                 status_code=422,
             )
+        if content_mode == VIDEO_EXPLAINER and not video_explainer_has_page_budget(
+            page_count_mode, fixed_pages=fixed_pages, max_pages=max_pages
+        ):
+            raise HTTPException(status_code=422, detail=VIDEO_EXPLAINER_PAGE_COUNT_ERROR)
         if generation_mode == "package":
             try:
                 package_preference, package_reference = await load_package_preference(user.id, package_version_id)

@@ -6,7 +6,7 @@ PPT修复和验证相关提示词
 import json
 from typing import Dict, Any, List
 from ..audience_content import OUTLINE_COPY_RULE
-from ..video_explainer import is_video_explainer
+from ..video_explainer import VIDEO_OPENING_AND_CONCLUSION_RULE, is_video_explainer
 
 
 class RepairPrompts:
@@ -46,10 +46,7 @@ class RepairPrompts:
             else "- 未开启章节过渡页：不要新增 transition 类型页面。"
         )
         if is_video_explainer(confirmed_requirements):
-            transition_instruction = (
-                '第一镜用 content 直接展示问题，后续只用 content 或 conclusion；'
-                '将封面、目录、转场和致谢改成有实际图解内容的镜头。'
-            )
+            transition_instruction = VIDEO_OPENING_AND_CONCLUSION_RULE
 
         return f"""作为专业的PPT大纲修复助手，请修复以下PPT大纲JSON数据中的错误。
 

@@ -6,6 +6,7 @@ PPT大纲生成相关提示词
 from datetime import datetime
 from typing import Dict, Any, List
 from ..audience_content import OUTLINE_COPY_RULE, OUTLINE_COPY_RULE_EN
+from ..video_explainer import VIDEO_OPENING_AND_CONCLUSION_RULE
 
 
 class OutlinePrompts:
@@ -31,8 +32,7 @@ class OutlinePrompts:
 参考资料：{research_context or "暂无额外调研资料"}
 当前时间：{OutlinePrompts._build_current_time_context_zh()}
 
-第一镜直接展示可辨识的场景和一个具体问题，使用 content 类型。沿同一个例子解释问题、机制、应用结果，
-最后讲清边界。只使用 content 或 conclusion。跳过独立封面、目录、转场页和致谢页。
+{VIDEO_OPENING_AND_CONCLUSION_RULE}
 {OUTLINE_COPY_RULE}
 每镜围绕一个可理解的关系或变化。production_notes 仅在需要时写底图对象或依次出现的连线，
 相邻镜头可沿用同一个图。主题例子若只是示意，说明其性质；引用调研事实时保留来源。
@@ -45,7 +45,7 @@ class OutlinePrompts:
     {{
       "page_number": 1,
       "title": "具体问题或判断",
-      "slide_type": "content",
+      "slide_type": "title",
       "content_points": ["对象或事实"],
       "description": "有必要时补充一条观众需要知道的事实或边界",
       "production_notes": "可选的绘图备注，留在制作流程内"

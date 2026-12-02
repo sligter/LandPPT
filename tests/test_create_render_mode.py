@@ -105,6 +105,24 @@ def test_create_rejects_incompatible_explainer_renderer_before_saving(creation):
     creation.manager.create_project.assert_not_awaited()
 
 
+@pytest.mark.parametrize(
+    "page_settings",
+    [
+        {"page_count_mode": "fixed", "fixed_pages": "2"},
+        {"page_count_mode": "custom_range", "min_pages": "1", "max_pages": "2"},
+    ],
+)
+def test_video_explainer_rejects_insufficient_pages_before_saving(creation, page_settings):
+    with TestClient(creation.app) as client:
+        response = client.post(
+            "/projects/create-and-confirm",
+            data={"topic": "缓存一致性", "content_mode": "video_explainer", **page_settings},
+        )
+    assert response.status_code == 422
+    assert "至少需要封面、正文和结论三页" in response.json()["detail"]
+    creation.manager.create_project.assert_not_awaited()
+
+
 def test_create_does_not_start_generation_when_renderer_cannot_be_saved(creation):
     creation.manager.update_project_metadata.return_value = False
     with TestClient(creation.app) as client:

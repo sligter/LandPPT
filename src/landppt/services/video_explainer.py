@@ -6,7 +6,23 @@ from typing import Any, Literal, Mapping, Sequence
 
 ContentMode = Literal["presentation", "video_explainer"]
 VIDEO_EXPLAINER = "video_explainer"
-VIDEO_SCENE_TYPES = {"content", "conclusion"}
+MIN_VIDEO_EXPLAINER_PAGES = 3
+VIDEO_EXPLAINER_PAGE_COUNT_ERROR = "技术图解至少需要封面、正文和结论三页"
+VIDEO_OPENING_AND_CONCLUSION_RULE = (
+    '第 1 页为独立首页，slide_type 必须为 "title"。用标题点明本期主题或核心问题，'
+    '在 description 用简短副标题说明观众会得到什么判断，用具体场景引入问题，机制留在后续正文。'
+    '中间各页的 slide_type 必须为 "content"，沿同一个例子讲清问题、机制和证据。'
+    '最后一页为独立结论页，slide_type 必须为 "conclusion"。标题直接回答首页问题，'
+    '要点归纳正文已说明的证据与适用边界。封面和结论页都计入总页数，整套至少三页。'
+    '省略目录、转场和致谢页。'
+)
+
+
+def video_explainer_has_page_budget(
+    mode: str, *, fixed_pages: int | None, max_pages: int | None
+) -> bool:
+    limit = {"fixed": fixed_pages, "custom_range": max_pages}.get(mode)
+    return limit is None or limit >= MIN_VIDEO_EXPLAINER_PAGES
 
 
 def is_video_explainer(requirements: Mapping[str, Any] | None) -> bool:

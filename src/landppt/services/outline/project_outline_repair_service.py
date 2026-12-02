@@ -31,7 +31,11 @@ from ..runtime.ai_execution import (
 )
 from ..prompts import prompts_manager
 from ..audience_content import is_production_direction
-from ..video_explainer import VIDEO_SCENE_TYPES, is_video_explainer
+from ..video_explainer import (
+    MIN_VIDEO_EXPLAINER_PAGES,
+    VIDEO_EXPLAINER_PAGE_COUNT_ERROR,
+    is_video_explainer,
+)
 from ..research.enhanced_research_service import EnhancedResearchService
 from ..research.enhanced_report_generator import EnhancedReportGenerator
 from ..pyppeteer_pdf_converter import get_pdf_converter
@@ -141,11 +145,7 @@ class ProjectOutlineRepairService:
                 slide_errors = self._validate_slide_structure(slide, i + 1)
                 errors.extend(slide_errors)
             if is_video_explainer(confirmed_requirements):
-                for i, slide in enumerate(slides):
-                    if isinstance(slide, dict) and slide.get("slide_type") not in VIDEO_SCENE_TYPES:
-                        errors.append(f"第{i + 1}镜：用有实质内容的 content 或 conclusion 镜头")
-                if isinstance(slides[0], dict) and slides[0].get("slide_type") == "conclusion":
-                    errors.append("第一镜必须是直接展示问题的 content 镜头")
+                errors.extend(self._validate_video_scene_types(slides))
             page_numbers = [slide.get('page_number', 0) for slide in slides]
             expected_numbers = list(range(1, len(slides) + 1))
             if page_numbers != expected_numbers:
@@ -156,6 +156,17 @@ class ProjectOutlineRepairService:
         except Exception as e:
             errors.append(f'验证过程出错: {str(e)}')
             return errors
+
+    @staticmethod
+    def _validate_video_scene_types(slides: list[Any]) -> list[str]:
+        if len(slides) < MIN_VIDEO_EXPLAINER_PAGES:
+            return [VIDEO_EXPLAINER_PAGE_COUNT_ERROR]
+        expected_types = ["title"] + ["content"] * (len(slides) - 2) + ["conclusion"]
+        return [
+            f"第{page}镜：slide_type 必须为 {expected_type}"
+            for page, (slide, expected_type) in enumerate(zip(slides, expected_types), 1)
+            if isinstance(slide, dict) and slide.get("slide_type") != expected_type
+        ]
 
     def _validate_slide_structure(self, slide: Dict[str, Any], slide_index: int) -> List[str]:
         """验证单个slide的结构"""

@@ -35,7 +35,11 @@ from ..runtime.ai_execution import (
 )
 from ..prompts import prompts_manager
 from ..template_package.outline_reference import with_package_reference
-from ..video_explainer import is_video_explainer
+from ..video_explainer import (
+    VIDEO_EXPLAINER_PAGE_COUNT_ERROR,
+    is_video_explainer,
+    video_explainer_has_page_budget,
+)
 from ..research.enhanced_research_service import EnhancedResearchService
 from ..research.keenable_provider import KeenableAccessError, KeenableSearchError
 from ..research.enhanced_report_generator import EnhancedReportGenerator
@@ -465,6 +469,17 @@ class ProjectOutlineStreamingService:
             yield f"data: {json.dumps({'status': {'step': 'init', 'message': '正在准备大纲生成...', 'progress': 0.0}})}\n\n"
             confirmed_requirements = project.confirmed_requirements or {}
             video_mode = is_video_explainer(confirmed_requirements)
+            page_count_settings = confirmed_requirements.get('page_count_settings', {})
+            page_count_mode = page_count_settings.get('mode', 'ai_decide')
+            if video_mode and not video_explainer_has_page_budget(
+                page_count_mode,
+                fixed_pages=page_count_settings.get("fixed_pages"),
+                max_pages=page_count_settings.get("max_pages"),
+            ):
+                reason = VIDEO_EXPLAINER_PAGE_COUNT_ERROR
+                await self._mark_streaming_outline_failed(project_id, reason)
+                yield f"data: {json.dumps({'error': reason}, ensure_ascii=False)}\n\n"
+                return
             research_context = ""
             research_metadata = {}
             network_mode = False
@@ -508,8 +523,6 @@ class ProjectOutlineStreamingService:
                         yield f"data: {json.dumps({'outline': structured_outline}, ensure_ascii=False)}\n\n"
                         yield f"data: {json.dumps({'done': True, 'llm_call_count': research_event.get('llm_call_count', 0)})}\n\n"
                         return
-            page_count_settings = confirmed_requirements.get('page_count_settings', {})
-            page_count_mode = page_count_settings.get('mode', 'ai_decide')
             page_count_instruction = ''
             if page_count_mode == 'custom_range':
                 min_pages = page_count_settings.get('min_pages', 8)

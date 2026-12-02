@@ -7,6 +7,7 @@ from landppt.services.outline.project_outline_repair_service import ProjectOutli
 from landppt.services.outline.project_outline_normalization_service import ProjectOutlineNormalizationService
 from landppt.services.prompts.design_prompts import DesignPrompts
 from landppt.services.prompts.outline_prompts import OutlinePrompts
+from landppt.services.prompts.repair_prompts import RepairPrompts
 from landppt.services.prompts.speech_script_prompts import SpeechScriptPrompts
 from landppt.services.template.template_selection_service import TemplateSelectionService
 from landppt.services.video_explainer import build_reveal_schedule, video_cue_labels
@@ -36,20 +37,48 @@ def test_storyboard_prompt_carries_narrative_visual_and_research_context():
         page_count_instruction="最多 4 镜",
         research_context="缓存策略原始资料",
     )
-    for text in ("库存更新", "青蓝连线", "最多 4 镜", "缓存策略原始资料", '"slide_type": "content"'):
+    for text in (
+        "库存更新", "青蓝连线", "最多 4 镜", "缓存策略原始资料",
+        '"slide_type": "title"', "最后一页为独立结论页",
+    ):
         assert text in prompt
+    assert "跳过独立封面" not in prompt
 
 
-def test_video_storyboard_rejects_presentation_pages():
+@pytest.mark.parametrize(
+    ("roles", "error"),
+    [
+        (["title", "content", "conclusion"], None),
+        (["title", "content", "content", "conclusion"], None),
+        (["content", "content", "conclusion"], "第1镜：slide_type 必须为 title"),
+        (["title", "agenda", "conclusion"], "第2镜：slide_type 必须为 content"),
+        (["title", "conclusion", "conclusion"], "第2镜：slide_type 必须为 content"),
+        (["title", "content", "content"], "第3镜：slide_type 必须为 conclusion"),
+        (["title", "content", "thankyou"], "第3镜：slide_type 必须为 conclusion"),
+        (["title", "conclusion"], "技术图解至少需要封面、正文和结论三页"),
+    ],
+)
+def test_video_storyboard_requires_cover_body_and_conclusion(roles, error):
     repair = ProjectOutlineRepairService(None)
-    slide = {"page_number": 1, "title": "为什么卖完了还有库存？", "content_points": ["库存"]}
-    agenda = {"title": "库存", "slides": [{**slide, "slide_type": "agenda"}]}
-    content = {"title": "库存", "slides": [{**slide, "slide_type": "content"}]}
-    conclusion = {"title": "库存", "slides": [{**slide, "slide_type": "conclusion"}]}
-    assert not repair._validate_outline_structure(agenda, {})
-    assert repair._validate_outline_structure(agenda, VIDEO_REQUIREMENTS)
-    assert repair._validate_outline_structure(conclusion, VIDEO_REQUIREMENTS)
-    assert not repair._validate_outline_structure(content, VIDEO_REQUIREMENTS)
+    outline = {
+        "title": "库存",
+        "slides": [
+            {
+                "page_number": page,
+                "title": "为什么卖完了还有库存？",
+                "content_points": ["库存"],
+                "slide_type": role,
+            }
+            for page, role in enumerate(roles, 1)
+        ],
+    }
+    assert repair._validate_outline_structure(outline, {}) == []
+    assert repair._validate_outline_structure(outline, VIDEO_REQUIREMENTS) == (
+        [error] if error else []
+    )
+    if error:
+        prompt = RepairPrompts.get_repair_prompt(outline, [error], VIDEO_REQUIREMENTS)
+        assert "第 1 页为独立首页" in prompt and "最后一页为独立结论页" in prompt
 
 
 def test_storyboard_reserves_viewer_fields_for_content_and_keeps_drawing_notes():
@@ -96,6 +125,7 @@ def test_video_template_and_slide_design_use_shared_explainer_rules():
     brief = DesignPrompts._build_project_brief(VIDEO_REQUIREMENTS)
     assert "data-video-step" in brief
     assert "data-video-cue" in brief
+    assert "独立封面构图" in brief and "呼应封面的构图突出答案" in brief
     assert "data-video-step" not in DesignPrompts._build_project_brief({})
     final_prompt = DesignPrompts.get_creative_template_context_prompt(
         outline["slides"][0], "<main></main>", "旧库存从哪来？", "content",
