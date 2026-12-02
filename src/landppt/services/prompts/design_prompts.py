@@ -477,9 +477,7 @@ composition_brief 的六个字段均为非空字符串：
             internal_context["旧版绘图备注"] = description
         layout_data = json.dumps(internal_context, ensure_ascii=False, default=str)
 
-        return f"""为第 {page_number} / {total_pages} 页生成完整 PPT HTML：{slide_title}（{slide_type}）。
-
-**项目要求**
+        return f"""**项目要求**
 {project_brief}
 
 **整套设计系统**
@@ -488,6 +486,8 @@ composition_brief 的六个字段均为非空字符串：
 **模板 HTML 原文**
 {template_context}
 {DesignPrompts._build_template_guidance_context()}
+
+为第 {page_number} / {total_pages} 页生成完整 PPT HTML：{slide_title}（{slide_type}）。
 {locked_zones}
 
 **观众看到的内容**
