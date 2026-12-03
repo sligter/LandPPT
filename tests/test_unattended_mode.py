@@ -513,6 +513,7 @@ def test_unusable_tts_providers_are_rejected_before_the_run():
     assert build_config({"tts_provider": "comfyuiapi"})["tts_provider"] == DEFAULT_TTS_PROVIDER
     assert build_config({"tts_provider": "nonsense"})["tts_provider"] == DEFAULT_TTS_PROVIDER
     assert build_config({"tts_provider": "xiaomimimo"})["tts_provider"] == "xiaomimimo"
+    assert build_config({"tts_provider": "fish_audio"})["tts_provider"] == "fish_audio"
     assert build_config({})["tts_provider"] == DEFAULT_TTS_PROVIDER
 
     # The settings dropdown must not offer it either.
@@ -522,6 +523,7 @@ def test_unusable_tts_providers_are_rejected_before_the_run():
     block = settings[settings.index('name="unattended_tts_provider"') :]
     block = block[: block.index("</select>")]
     assert "comfyuiapi" not in block
+    assert 'value="fish_audio"' in block
 
 
 def test_ppt_progress_counts_pages_not_page_numbers():

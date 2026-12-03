@@ -205,15 +205,23 @@ def test_failed_speech_save_retains_one_editor_with_the_draft(ui_page):
     assert not state["errors"]
 
 
-@pytest.mark.parametrize("kind,function,endpoint,label", [
-    ("generate", "generateNarrationAudio", "/narration/generate", "生成讲解音频"),
-    ("audio", "exportNarrationAudio", "/export/narration-audio", "导出讲解音频"),
-    ("video", "exportNarrationVideo", "/export/narration-video", "导出讲解视频"),
+@pytest.mark.parametrize("kind,function,endpoint,label,provider", [
+    ("generate", "generateNarrationAudio", "/narration/generate", "生成讲解音频", "edge_tts"),
+    ("audio", "exportNarrationAudio", "/export/narration-audio", "导出讲解音频", "edge_tts"),
+    ("video", "exportNarrationVideo", "/export/narration-video", "导出讲解视频", None),
+    ("generate", "generateNarrationAudio", "/narration/generate", "生成讲解音频", "fish_audio"),
+    ("audio", "exportNarrationAudio", "/export/narration-audio", "导出讲解音频", "fish_audio"),
 ])
-def test_media_polling_progress_preserves_request_and_downloads(ui_page, kind, function, endpoint, label):
+def test_media_polling_progress_preserves_request_and_downloads(ui_page, kind, function, endpoint, label, provider):
     page, load = ui_page
     state = setup(page, load, restricted=False)
     dialog = open_scene(page, "speech-preview")
+    if provider == "fish_audio":
+        dialog.locator("#speechCompactTools summary").click()
+        dialog.get_by_role("combobox", name="语音服务", exact=True).click()
+        page.get_by_role("option", name="Fish Audio", exact=True).click()
+        expect(dialog.locator("#narrationTtsProvider")).to_have_value("fish_audio")
+        expect(dialog.locator("#speechRefAudioField")).to_be_hidden()
     requests, polls = [], []
     progress = {"done": False}
     page.evaluate("()=>{window.mediaDownloads=[];window.triggerFileDownload=url=>mediaDownloads.push(url)}")
@@ -236,7 +244,8 @@ def test_media_polling_progress_preserves_request_and_downloads(ui_page, kind, f
     if kind == "video":
         assert requests[0] == {"language": "zh", "fps": 30, "embed_subtitles": True, "subtitle_style": None, "render_mode": "live"}
     else:
-        assert requests[0]["provider"] == "edge_tts" and requests[0]["force_regenerate"] is False
+        assert requests[0]["provider"] == provider and requests[0]["force_regenerate"] is False
+        assert requests[0]["reference_audio_path"] is None
     assert not state["errors"]
 
 

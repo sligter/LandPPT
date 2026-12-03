@@ -1,8 +1,13 @@
+import asyncio
+import json
+from contextlib import aclosing
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
+from landppt.services.prompts.editorial_design import EDITORIAL_DESIGN_RULES
 from landppt.services.template.template_selection_service import TemplateSelectionService
 
 
@@ -59,6 +64,7 @@ class _TemplateSelectionServiceStub:
 class _JsonRequestStub:
     def __init__(self, payload):
         self._payload = payload
+        self.headers = {}
 
     async def json(self):
         return self._payload
@@ -95,6 +101,60 @@ async def test_stream_free_template_generation_emits_preview_and_persists_final_
     assert final_metadata["free_template_prompt"]
     assert stub.cleared_projects == ["proj12345678"]
     assert stub.global_template_service.calls[0]["prompt_is_ready"] is True
+    assert stub.global_template_service.calls[0]["prompt"].count(EDITORIAL_DESIGN_RULES) == 1
+
+
+@pytest.mark.asyncio
+async def test_free_template_sends_heartbeats_before_model_text(monkeypatch):
+    from landppt.web.responses import with_sse_heartbeat
+    from landppt.web.route_modules import template_routes as routes
+
+    project = SimpleNamespace(
+        topic="慢响应", outline={}, confirmed_requirements={},
+        project_metadata={"template_mode": "free"},
+    )
+    stub = _TemplateSelectionServiceStub(project)
+    service = TemplateSelectionService(stub)
+    stub.stream_free_template_generation = service.stream_free_template_generation
+    stub.global_template_service._get_template_role_provider_async = AsyncMock(
+        return_value=(None, {"provider": "landppt"})
+    )
+    release, closed = asyncio.Event(), asyncio.Event()
+    html = "<!DOCTYPE html><html><body>模板</body></html>"
+
+    async def model(**_kwargs):
+        try:
+            await release.wait()
+            yield {"type": "complete", "html_template": html}
+        finally:
+            closed.set()
+
+    stub.global_template_service.generate_template_with_ai_stream = model
+    billed = AsyncMock()
+    monkeypatch.setattr(routes, "get_ppt_service_for_user", lambda _user_id: stub)
+    monkeypatch.setattr(routes, "check_credits_for_operation", AsyncMock(return_value=(True, 0, 0)))
+    monkeypatch.setattr(routes, "consume_credits_for_operation", billed)
+    monkeypatch.setattr(
+        routes, "with_sse_heartbeat", lambda frames: with_sse_heartbeat(frames, 0.01)
+    )
+    response = await routes.generate_project_free_template(
+        "proj1234", _JsonRequestStub({"stream": True}), SimpleNamespace(id=7),
+    )
+    assert response.headers["X-Accel-Buffering"] == "no"
+    async with aclosing(response.body_iterator) as stream:
+        heartbeats = 0
+        async with asyncio.timeout(3):
+            while heartbeats < 2:
+                heartbeats += await anext(stream) == ": heartbeat\n\n"
+        assert project.project_metadata["free_template_status"] == "generating"
+        assert not closed.is_set()
+        billed.assert_not_awaited()
+        release.set()
+        events = [json.loads(frame[6:]) async for frame in stream if frame.startswith("data: ")]
+    assert events[-1]["type"] == "complete"
+    assert project.project_metadata["free_template_html"] == html
+    assert closed.is_set()
+    billed.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -117,6 +177,7 @@ async def test_video_template_generation_sends_topic_evidence_and_custom_layout(
     assert request["prompt_is_ready"] is True
     assert events[-1]["type"] == "complete"
     assert project.project_metadata["free_template_prompt"] == prompt
+    assert prompt.count(EDITORIAL_DESIGN_RULES) == 1
     assert "浅暖底色" not in prompt
     assert "风格偏好：general" not in prompt
     for text in ("极地科考路线", "冻土区无法扎营", "标题放在左侧路线图旁", "面向高中地理社团", "版面结构"):

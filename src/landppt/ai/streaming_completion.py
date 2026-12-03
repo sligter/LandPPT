@@ -7,6 +7,7 @@ async def collect_openai_completion(provider, messages, **kwargs):
     if not provider.client:
         raise RuntimeError("OpenAI client not available")
     on_chunk = kwargs.pop("on_chunk", None)
+    on_first_packet = kwargs.pop("on_first_packet", None)
     config = provider._merge_config(**kwargs)
     if config.get("tools"):
         raise ValueError("Structured streaming completion does not support tool calls")
@@ -16,15 +17,20 @@ async def collect_openai_completion(provider, messages, **kwargs):
             config, [provider._convert_message_to_responses_input(m) for m in messages]
         )
         async with provider.client.responses.stream(**request) as stream:
-            if on_chunk is not None:
+            if on_chunk is not None or on_first_packet is not None:
 
                 async def text_chunks():
+                    nonlocal on_first_packet
                     async for event in stream:
+                        if on_first_packet is not None:
+                            on_first_packet()
+                            on_first_packet = None
                         if event.type == "response.output_text.delta":
                             yield event.delta
 
                 async for text in provider._filter_think_chunks(text_chunks()):
-                    await on_chunk(text)
+                    if on_chunk is not None:
+                        await on_chunk(text)
             response = await stream.get_final_response()
         if response.status != "completed":
             raise ValueError(f"模型流式响应未完成：{response.status}")
@@ -54,8 +60,11 @@ async def collect_openai_completion(provider, messages, **kwargs):
         model = config.get("model") or provider.model
 
         async def text_chunks():
-            nonlocal model, usage, finish_reason
+            nonlocal model, usage, finish_reason, on_first_packet
             async for chunk in stream:
+                if on_first_packet is not None:
+                    on_first_packet()
+                    on_first_packet = None
                 model = getattr(chunk, "model", None) or model
                 raw_usage = getattr(chunk, "usage", None)
                 if raw_usage is not None:

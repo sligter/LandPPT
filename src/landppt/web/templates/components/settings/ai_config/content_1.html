@@ -948,6 +948,29 @@
                             </div>
                         </div>
 
+                        <div class="sub-section">
+                            <h5 class="sub-section-title">Fish Audio</h5>
+                            <div class="field-grid">
+                                <div class="form-group">
+                                    <label class="field-label">Fish Audio API Key</label>
+                                    <input type="password" name="fish_audio_api_key" placeholder="FISH_AUDIO_API_KEY"
+                                        value="{{ current_config.get('fish_audio_api_key', '') }}">
+                                </div>
+                                <div class="form-group">
+                                    <label class="field-label">Fish Audio 模型</label>
+                                    <input type="text" name="fish_audio_model_id" placeholder="s2.1-pro-free"
+                                        value="{{ current_config.get('fish_audio_model_id', '') }}">
+                                    <span class="field-help">默认为 s2.1-pro-free；付费模型需要 API 额度</span>
+                                </div>
+                                <div class="form-group">
+                                    <label class="field-label">Fish Audio 音色 ID</label>
+                                    <input type="text" name="fish_audio_reference_id" placeholder="可选"
+                                        value="{{ current_config.get('fish_audio_reference_id', '') }}">
+                                    <span class="field-help">填写 Fish Audio 音色页面中的 ID；留空沿用服务端配置或 Fish Audio 默认音色</span>
+                                </div>
+                            </div>
+                        </div>
+
                         <!-- Custom TTS API -->
                         <div class="sub-section">
                             <h5 class="sub-section-title">自定义 TTS API <small>自托管 / 第三方</small></h5>
@@ -1107,6 +1130,7 @@
                                 <select name="unattended_tts_provider">
                                     <option value="edge_tts" {% if current_config.get('unattended_tts_provider', 'edge_tts') == 'edge_tts' %}selected{% endif %}>Edge TTS（免费，无需配置）</option>
                                     <option value="xiaomimimo" {% if current_config.get('unattended_tts_provider') == 'xiaomimimo' %}selected{% endif %}>小米 MiMo</option>
+                                    <option value="fish_audio" {% if current_config.get('unattended_tts_provider') == 'fish_audio' %}selected{% endif %}>Fish Audio</option>
                                     <option value="custom_tts_api" {% if current_config.get('unattended_tts_provider') == 'custom_tts_api' %}selected{% endif %}>自定义 TTS API</option>
                                 </select>
                                 <span class="field-help">不含 ComfyUI：它必须提供参考音频，无人值守流程无法提供，会在第一页就失败</span>

@@ -2,6 +2,7 @@
 Global Master Template Service for managing reusable master templates
 """
 
+import asyncio
 import json
 import logging
 import time
@@ -9,6 +10,7 @@ import base64
 from collections import Counter
 from typing import Dict, Any, List, Optional
 from io import BytesIO
+from uuid import uuid4
 from sqlalchemy.exc import IntegrityError
 
 from ...ai import get_ai_provider, get_role_provider, AIMessage, MessageRole
@@ -730,9 +732,24 @@ class GlobalMasterTemplateService:
 
             async def generate(emit):
                 full_response, last_preview, last_render = "", None, 0.0
+                first_text_seen = False
+                run_id = uuid4().hex[:12]
+                started = time.monotonic()
+                model = template_settings.get("model")
+                provider_name = template_settings.get("provider")
+
+                def log_stream(phase, outcome=None):
+                    logger.info(
+                        "Template model stream run=%s provider=%r model=%r phase=%s elapsed_ms=%d outcome=%s",
+                        run_id, provider_name, model, phase,
+                        round((time.monotonic() - started) * 1000), outcome,
+                    )
 
                 async def on_chunk(chunk):
-                    nonlocal full_response, last_preview, last_render
+                    nonlocal full_response, last_preview, last_render, first_text_seen
+                    if not first_text_seen and chunk.strip():
+                        first_text_seen = True
+                        log_stream("first_text")
                     full_response += chunk
                     await emit({'type': 'thinking', 'content': chunk})
                     if time.monotonic() - last_render < 0.2:
@@ -744,9 +761,19 @@ class GlobalMasterTemplateService:
 
                 # The collector checks provider completion and closes its HTTP
                 # stream on failure/cancellation instead of accepting a partial EOF.
-                response = await provider.collect_streamed_chat_completion(
-                    messages=messages, model=template_settings.get('model'), on_chunk=on_chunk,
-                )
+                log_stream("started")
+                outcome = "error"
+                try:
+                    response = await provider.collect_streamed_chat_completion(
+                        messages=messages, model=model, on_chunk=on_chunk,
+                        on_first_packet=lambda: log_stream("first_packet"),
+                    )
+                    outcome = "completed"
+                except asyncio.CancelledError:
+                    outcome = "cancelled"
+                    raise
+                finally:
+                    log_stream("ended", outcome)
                 result = self._template_generation_result(
                     response.content, prompt, template_name, description, tags,
                 )
@@ -765,8 +792,6 @@ class GlobalMasterTemplateService:
 
     async def adjust_template_with_ai_stream(self, current_html: str, adjustment_request: str, template_name: str = "模板"):
         """根据用户反馈调整现有模板，允许做同源升级而不是表面修补。"""
-        import asyncio
-
         ai_prompt = f"""
 作为专业的 PPT 模板设计师，请根据用户的调整需求升级现有 HTML 模板。
 
@@ -1184,7 +1209,6 @@ class GlobalMasterTemplateService:
         page_numbers=None,
     ) -> List[Dict[str, Any]]:
         """Use the same isolated renderer as package imports, with source page IDs."""
-        import asyncio
         import fitz
         from ..template_package.pptx_render import render_input, render_pdf, sample_pages
 

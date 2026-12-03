@@ -1,7 +1,10 @@
 import asyncio
 import logging
 import time
+from contextlib import aclosing
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
+
+from anyio import CancelScope
 
 from ..prompts.template_prompts import TemplatePrompts
 from ..prompts.prompt_utils import should_include_page_numbers
@@ -150,68 +153,79 @@ class TemplateSelectionService:
             project_metadata["free_template_confirmed"] = False
             project_metadata.pop("free_template_confirmed_at", None)
             project_metadata.pop("free_template_error", None)
-            await self.project_manager.update_project_metadata(project_id, project_metadata)
-
-            yield {"type": "status", "message": "正在调用 AI 流式生成模板..."}
 
             streamed_response = ""
             last_preview_html = None
+            completed = False
             try:
-                async for chunk in self.global_template_service.generate_template_with_ai_stream(
+                await self.project_manager.update_project_metadata(project_id, project_metadata)
+                yield {"type": "status", "message": "正在调用 AI 流式生成模板..."}
+                async with aclosing(self.global_template_service.generate_template_with_ai_stream(
                     prompt=free_prompt,
                     template_name=template_name,
                     description="AI 根据大纲自动生成的项目专属模板",
                     tags=["自由模板", "AI生成", "项目专属"],
                     generation_mode="text_only",
                     prompt_is_ready=True,
-                ):
-                    chunk_type = (chunk or {}).get("type")
+                )) as chunks:
+                    async for chunk in chunks:
+                        chunk_type = (chunk or {}).get("type")
 
-                    if chunk_type == "thinking":
-                        content = (chunk or {}).get("content") or ""
-                        if content:
-                            streamed_response += content
-                            yield {"type": "thinking", "content": content}
-                            preview_html = self._extract_free_template_preview_html(streamed_response)
-                            if preview_html and preview_html != last_preview_html:
-                                last_preview_html = preview_html
-                                yield {
-                                    "type": "preview",
-                                    "message": "正在生成 HTML 预览...",
-                                    "html_template": preview_html,
-                                    "template_name": template_name,
-                                }
-                        continue
+                        if chunk_type == "thinking":
+                            content = (chunk or {}).get("content") or ""
+                            if content:
+                                streamed_response += content
+                                yield {"type": "thinking", "content": content}
+                                preview_html = self._extract_free_template_preview_html(streamed_response)
+                                if preview_html and preview_html != last_preview_html:
+                                    last_preview_html = preview_html
+                                    yield {
+                                        "type": "preview",
+                                        "message": "正在生成 HTML 预览...",
+                                        "html_template": preview_html,
+                                        "template_name": template_name,
+                                    }
+                            continue
 
-                    if chunk_type == "complete":
-                        final_html = (chunk or {}).get("html_template") or last_preview_html or ""
-                        final_name = (chunk or {}).get("template_name") or template_name
-                        if not isinstance(final_html, str) or not final_html.strip():
-                            raise ValueError("Failed to generate free template")
+                        if chunk_type == "complete":
+                            final_html = (chunk or {}).get("html_template") or last_preview_html or ""
+                            final_name = (chunk or {}).get("template_name") or template_name
+                            if not isinstance(final_html, str) or not final_html.strip():
+                                raise ValueError("Failed to generate free template")
 
-                        project_metadata["template_mode"] = "free"
-                        project_metadata["free_template_html"] = final_html
-                        project_metadata["free_template_name"] = final_name
-                        project_metadata["free_template_prompt"] = free_prompt
-                        project_metadata["free_template_generated_at"] = time.time()
-                        project_metadata["free_template_status"] = "ready"
-                        project_metadata.pop("free_template_error", None)
-                        await self.project_manager.update_project_metadata(project_id, project_metadata)
-                        self.clear_cached_style_genes(project_id)
+                            project_metadata["template_mode"] = "free"
+                            project_metadata["free_template_html"] = final_html
+                            project_metadata["free_template_name"] = final_name
+                            project_metadata["free_template_prompt"] = free_prompt
+                            project_metadata["free_template_generated_at"] = time.time()
+                            project_metadata["free_template_status"] = "ready"
+                            project_metadata.pop("free_template_error", None)
+                            await self.project_manager.update_project_metadata(project_id, project_metadata)
+                            completed = True
+                            self.clear_cached_style_genes(project_id)
 
-                        yield {
-                            "type": "complete",
-                            "message": (chunk or {}).get("message") or "模板生成完成！",
-                            "template": self._build_free_template_payload(final_name, final_html),
-                            "template_name": final_name,
-                            "html_template": final_html,
-                        }
-                        return
+                            yield {
+                                "type": "complete",
+                                "message": (chunk or {}).get("message") or "模板生成完成！",
+                                "template": self._build_free_template_payload(final_name, final_html),
+                                "template_name": final_name,
+                                "html_template": final_html,
+                            }
+                            return
 
-                    if chunk_type == "error":
-                        raise ValueError((chunk or {}).get("message") or "Failed to generate free template")
+                        if chunk_type == "error":
+                            raise ValueError((chunk or {}).get("message") or "Failed to generate free template")
 
                 raise ValueError("Failed to generate free template")
+            except (asyncio.CancelledError, GeneratorExit):
+                if not completed:
+                    with CancelScope(shield=True):
+                        latest = await self.project_manager.get_project(project_id, user_id=user_id)
+                        metadata = dict(latest.project_metadata or {}) if latest else {}
+                        if metadata.get("free_template_status") == "generating":
+                            metadata["free_template_status"] = "pending"
+                            await self.project_manager.update_project_metadata(project_id, metadata)
+                raise
             except Exception as exc:
                 project_metadata["free_template_status"] = "error"
                 project_metadata["free_template_error"] = str(exc)

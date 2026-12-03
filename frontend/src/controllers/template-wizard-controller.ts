@@ -120,10 +120,12 @@ export function createTemplateWizardController(options: Options, environment: En
         if (!await environment.ask(uncertain ? '上次请求可能仍在后台运行。重新生成可能重复调用 AI，是否继续？' : '重新生成会替换尚未确认的源码修改，是否继续？', value.abort.signal)) return;
       }
       if (!current(value)) return;
-      const cached = await request(`${api}/free-template`, value);
-      if (!current(value)) return;
-      if (cached.status === 'generating') { publish({ ready: false, status: '后台模板正在生成，请稍后检查结果。', notice: '已有模板任务在运行，本次没有重复生成。' }); return; }
-      if (!force && validHtml(cached.template?.html_template)) { uncertain = false; accept(cached.template.html_template, cached.template.template_name, true); return; }
+      if (!force) {
+        const cached = await request(`${api}/free-template`, value);
+        if (!current(value)) return;
+        if (cached.status === 'generating') { publish({ ready: false, status: '后台模板正在生成，请稍后检查结果。', notice: '已有模板任务在运行，本次没有重复生成。' }); return; }
+        if (validHtml(cached.template?.html_template)) { uncertain = false; accept(cached.template.html_template, cached.template.template_name, true); return; }
+      }
       uncertain = true; publish({ ready: false, notice: '', status: '正在生成模板…' });
       const response = await bounded(fetcher(`${api}/free-template/generate`, { method: 'POST', credentials: 'same-origin', signal: value.abort.signal,
         headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify({ force, stream: true }),

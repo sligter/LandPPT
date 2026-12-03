@@ -58,7 +58,7 @@ DEFAULT_STOP_AFTER = "ppt"
 # purpose: it raises unless given a reference audio file, and nothing in an
 # unattended run can supply one.
 DEFAULT_TTS_PROVIDER = "edge_tts"
-SUPPORTED_TTS_PROVIDERS = ("edge_tts", "xiaomimimo", "custom_tts_api")
+SUPPORTED_TTS_PROVIDERS = ("edge_tts", "xiaomimimo", "fish_audio", "custom_tts_api")
 
 # How the template stage decides which template to use.
 #   auto   - the user's default global master template
@@ -706,19 +706,20 @@ class UnattendedPipelineRunner:
         completed = False
         template_name: Optional[str] = None
         # The generator raises on failure rather than yielding an error event.
-        async for event in service.stream_free_template_generation(
+        async with aclosing(service.stream_free_template_generation(
             self.project_id, user_id=self.user_id, force=False
-        ):
-            event_type = (event or {}).get("type")
-            if event_type == "status":
-                await self._set_stage(
-                    "template", progress=25.0, message=str(event.get("message") or "生成模板中…")
-                )
-            elif event_type == "preview":
-                await self._set_stage("template", progress=70.0, message="正在渲染模板预览…")
-            elif event_type == "complete":
-                completed = True
-                template_name = event.get("template_name")
+        )) as events:
+            async for event in events:
+                event_type = (event or {}).get("type")
+                if event_type == "status":
+                    await self._set_stage(
+                        "template", progress=25.0, message=str(event.get("message") or "生成模板中…")
+                    )
+                elif event_type == "preview":
+                    await self._set_stage("template", progress=70.0, message="正在渲染模板预览…")
+                elif event_type == "complete":
+                    completed = True
+                    template_name = event.get("template_name")
 
         if not completed:
             raise RuntimeError("自由模板生成失败：未收到完成事件")

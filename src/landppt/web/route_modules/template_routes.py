@@ -5,6 +5,7 @@ Template-selection routes extracted from the legacy web router.
 from __future__ import annotations
 
 import time
+from contextlib import aclosing
 from datetime import datetime
 import json
 from typing import Any, List
@@ -14,6 +15,7 @@ from fastapi.responses import StreamingResponse
 
 from ...auth.middleware import get_current_user_required
 from ...database.models import User
+from ..responses import ClosingStreamingResponse, with_sse_heartbeat
 from .support import (
     check_credits_for_operation,
     consume_credits_for_operation,
@@ -166,50 +168,48 @@ async def generate_project_free_template(
             async def event_stream():
                 credits_consumed = False
                 try:
-                    async for event in user_ppt_service.stream_free_template_generation(
-                        project_id,
-                        user_id=user.id,
-                        force=force,
-                    ):
-                        if (
-                            will_generate
-                            and not credits_consumed
-                            and (event or {}).get("type") == "complete"
-                        ):
-                            await consume_credits_for_operation(
-                                user.id,
-                                "template_generation",
-                                1,
-                                description="Free template generation",
-                                reference_id=project_id,
-                                provider_name=template_provider_name,
-                            )
-                            credits_consumed = True
+                    async with aclosing(user_ppt_service.stream_free_template_generation(
+                        project_id, user_id=user.id, force=force,
+                    )) as events:
+                        async for event in events:
+                            if (
+                                will_generate
+                                and not credits_consumed
+                                and (event or {}).get("type") == "complete"
+                            ):
+                                await consume_credits_for_operation(
+                                    user.id,
+                                    "template_generation",
+                                    1,
+                                    description="Free template generation",
+                                    reference_id=project_id,
+                                    provider_name=template_provider_name,
+                                )
+                                credits_consumed = True
 
-                        yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+                            yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
                 except HTTPException as exc:
                     yield f"data: {json.dumps({'type': 'error', 'message': exc.detail}, ensure_ascii=False)}\n\n"
                 except Exception as exc:  # noqa: BLE001
                     logger.error("Error generating free template for project %s: %s", project_id, exc)
                     yield f"data: {json.dumps({'type': 'error', 'message': str(exc)}, ensure_ascii=False)}\n\n"
 
-            return StreamingResponse(
-                event_stream(),
+            return ClosingStreamingResponse(
+                with_sse_heartbeat(event_stream()),
                 media_type="text/event-stream",
-                headers={"Cache-Control": "no-cache", "Connection": "keep-alive"},
+                headers={"Cache-Control": "no-cache", "Connection": "keep-alive", "X-Accel-Buffering": "no"},
             )
 
         template = None
-        async for event in user_ppt_service.stream_free_template_generation(
-            project_id,
-            user_id=user.id,
-            force=force,
-        ):
-            if (event or {}).get("type") == "complete":
-                template = (event or {}).get("template")
-                break
-            if (event or {}).get("type") == "error":
-                raise HTTPException(status_code=500, detail=(event or {}).get("message") or "Failed to generate free template")
+        async with aclosing(user_ppt_service.stream_free_template_generation(
+            project_id, user_id=user.id, force=force,
+        )) as events:
+            async for event in events:
+                if (event or {}).get("type") == "complete":
+                    template = (event or {}).get("template")
+                    break
+                if (event or {}).get("type") == "error":
+                    raise HTTPException(status_code=500, detail=(event or {}).get("message") or "Failed to generate free template")
 
         if not template:
             raise HTTPException(status_code=500, detail="Failed to generate free template")

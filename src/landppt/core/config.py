@@ -8,6 +8,8 @@ from pydantic import Field as PydanticField, field_validator
 from pydantic_settings import BaseSettings
 from dotenv import load_dotenv
 
+DEFAULT_FISH_AUDIO_TTS_MODEL = "s2.1-pro-free"
+
 # Load environment variables with error handling
 # Try multiple paths for Docker and local development
 env_paths = [
@@ -644,6 +646,11 @@ class AppConfig(BaseSettings):
         default="年轻、放松、语速偏快，像 Tom 猫那种俏皮又有点夸张的卡通感；说话轻快自然、有活力，吐字清楚，不要正式播音腔。",
         env="MIMO_TTS_VOICE_PROMPT",
     )
+
+    # Fish Audio cloud TTS
+    fish_audio_api_key: Optional[str] = Field(default=None, env="FISH_AUDIO_API_KEY")
+    fish_audio_model_id: str = Field(default=DEFAULT_FISH_AUDIO_TTS_MODEL, env="FISH_AUDIO_MODEL_ID")
+    fish_audio_reference_id: str = Field(default="", env="FISH_AUDIO_REFERENCE_ID")
 
     # Custom TTS API (GET endpoint with text/speaker/speed/novasr query params)
     custom_tts_api_url: str = Field(default="http://localhost:9880/", env="CUSTOM_TTS_API_URL")

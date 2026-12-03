@@ -679,9 +679,8 @@ class EnhancedPPTService(PPTService):
     async def get_selected_global_template(self, project_id: str, user_id: Optional[int] = None) -> Optional[Dict[str, Any]]:
         return await self.template_selection.get_selected_global_template(project_id, user_id=user_id)
 
-    async def stream_free_template_generation(self, project_id: str, user_id: Optional[int] = None, force: bool = False):
-        async for event in self.template_selection.stream_free_template_generation(project_id, user_id=user_id, force=force):
-            yield event
+    def stream_free_template_generation(self, project_id: str, user_id: Optional[int] = None, force: bool = False):
+        return self.template_selection.stream_free_template_generation(project_id, user_id=user_id, force=force)
 
     def clear_cached_style_genes(self, project_id: Optional[str] = None):
         return self.creative_design.clear_cached_style_genes(project_id)

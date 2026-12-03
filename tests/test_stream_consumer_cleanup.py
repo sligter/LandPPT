@@ -17,6 +17,7 @@ source text.
 import asyncio
 from contextlib import aclosing
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from starlette.requests import ClientDisconnect
@@ -82,7 +83,7 @@ def _project(requirements=None):
     )
 
 
-async def _disconnect_response(response, mode):
+async def _disconnect_response(response, mode, *, body_marker=b""):
     """Exercise ASGI response handling without manually closing the body iterator."""
     sending = asyncio.Event()
     request_contexts = []
@@ -92,7 +93,11 @@ async def _disconnect_response(response, mode):
         return {"type": "http.disconnect"}
 
     async def send(message):
-        if message["type"] != "http.response.body" or not message.get("body"):
+        if (
+            message["type"] != "http.response.body"
+            or not message.get("body")
+            or body_marker not in message["body"]
+        ):
             return
         sending.set()
         if mode == "send_error":
@@ -124,6 +129,78 @@ async def _disconnect_response(response, mode):
         await asyncio.wait_for(task, timeout=5)
     assert sending.is_set()
     assert request_contexts == [None]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["send_error", "disconnect", "cancel"])
+async def test_free_template_disconnect_clears_status_and_allows_forced_retry(monkeypatch, mode):
+    from landppt.services.enhanced_ppt_service import EnhancedPPTService
+    from landppt.services.template.template_selection_service import TemplateSelectionService
+    from landppt.web.route_modules import template_routes as routes
+
+    project = _project()
+    project.project_metadata = {
+        "template_mode": "free",
+        "free_template_status": "generating",
+    }
+    manager = _FakeProjectManager(project)
+
+    async def update_metadata(_project_id, metadata):
+        await asyncio.sleep(0)
+        project.project_metadata = dict(metadata)
+        return True
+
+    manager.update_project_metadata = update_metadata
+    calls, closed = [], []
+    final_html = "<!DOCTYPE html><html><body>Fresh template</body></html>"
+
+    async def model_stream(**kwargs):
+        run = len(calls) + 1
+        calls.append(run)
+        try:
+            if run == 1:
+                yield {"type": "thinking", "content": "partial"}
+                await asyncio.Event().wait()
+            yield {"type": "complete", "html_template": final_html}
+        finally:
+            await asyncio.sleep(0)
+            closed.append(run)
+
+    service = object.__new__(EnhancedPPTService)
+    service.project_manager = manager
+    service.template_selection = TemplateSelectionService(service)
+    service._free_template_generation_locks = {}
+    service.clear_cached_style_genes = lambda _project_id: None
+    service.global_template_service = SimpleNamespace(
+        generate_template_with_ai_stream=model_stream,
+        _get_template_role_provider_async=AsyncMock(return_value=(None, {})),
+    )
+    charges = AsyncMock()
+    monkeypatch.setattr(routes, "get_ppt_service_for_user", lambda _user_id: service)
+    monkeypatch.setattr(routes, "check_credits_for_operation", AsyncMock(return_value=(True, 0, 0)))
+    monkeypatch.setattr(routes, "consume_credits_for_operation", charges)
+    user = SimpleNamespace(id=1)
+
+    async def generate(stream):
+        request = SimpleNamespace(
+            headers={}, json=AsyncMock(return_value={"force": True, "stream": stream}),
+        )
+        return await routes.generate_project_free_template(project.project_id, request, user)
+
+    response = await generate(stream=True)
+    await _disconnect_response(response, mode, body_marker=b'"type": "thinking"')
+    assert project.project_metadata["free_template_status"] == "pending"
+    assert "free_template_html" not in project.project_metadata
+    assert closed == [1]
+    assert not service._free_template_generation_locks[project.project_id].locked()
+    charges.assert_not_awaited()
+
+    result = await asyncio.wait_for(generate(stream=False), timeout=5)
+    assert result["template"]["html_template"] == final_html
+    assert project.project_metadata["free_template_status"] == "ready"
+    assert closed == [1, 2]
+    assert not service._free_template_generation_locks[project.project_id].locked()
+    charges.assert_awaited_once()
 
 
 @pytest.mark.asyncio

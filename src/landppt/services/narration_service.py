@@ -21,9 +21,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
-from ..core.config import app_config
+from ..core.config import DEFAULT_FISH_AUDIO_TTS_MODEL, app_config
 from .subtitle_service import build_slide_cues_snapped
-from ..utils.http_clients import shared_http_session
+from ..utils.http_clients import SharedSessionView, shared_http_session
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +34,7 @@ DEFAULT_MIMO_BASE_URL = "https://api.xiaomimimo.com/v1"
 DEFAULT_MIMO_TTS_MODEL = "mimo-v2.5-tts-voicedesign"
 DEFAULT_MIMO_TTS_CLONE_MODEL = "mimo-v2.5-tts-voiceclone"
 DEFAULT_MIMO_TTS_VOICE_PROMPT = "年轻、放松、语速偏快，像 Tom 猫那种俏皮又有点夸张的卡通感；说话轻快自然、有活力，吐字清楚，不要正式播音腔。"
+FISH_AUDIO_TTS_URL = "https://api.fish.audio/v1/tts"
 DEFAULT_CUSTOM_TTS_API_URL = "http://localhost:9880/"
 DEFAULT_CUSTOM_TTS_API_SPEAKER = "TOM女"
 DEFAULT_CUSTOM_TTS_API_SPEED = "1"
@@ -683,7 +684,7 @@ class NarrationService:
         progress_callback: Optional[Callable[[int, int], Awaitable[None]]] = None,
     ) -> List[NarrationAudioResult]:
         provider = (provider or "auto").strip().lower()
-        if provider not in {"auto", "edge_tts", "comfyuiapi", "xiaomimimo", "custom_tts_api"}:
+        if provider not in {"auto", "edge_tts", "comfyuiapi", "xiaomimimo", "fish_audio", "custom_tts_api"}:
             raise RuntimeError(f"Unsupported TTS provider: {provider}")
 
         language = (language or "zh").strip().lower() or "zh"
@@ -782,8 +783,13 @@ class NarrationService:
                 uploads_dir=uploads_dir,
             )
 
-        if provider == "custom_tts_api":
-            return await self._generate_project_slide_audios_custom_tts_api(
+        if provider in {"fish_audio", "custom_tts_api"}:
+            generate = (
+                self._generate_project_slide_audios_fish_audio
+                if provider == "fish_audio"
+                else self._generate_project_slide_audios_custom_tts_api
+            )
+            return await generate(
                 project_id=project_id,
                 slide_indices=slide_indices,
                 language=language,
@@ -1021,6 +1027,71 @@ class NarrationService:
         finally:
             audio_repo.close()
 
+    async def _generate_project_slide_audios_fish_audio(
+        self,
+        *,
+        project_id: str,
+        slide_indices: Optional[List[int]],
+        language: str,
+        voice: Optional[str],
+        rate: str,
+        force_regenerate: bool,
+        uploads_dir: str,
+        progress_callback: Optional[Callable[[int, int], Awaitable[None]]],
+    ) -> List[NarrationAudioResult]:
+        from .db_config_service import get_db_config_service
+
+        config = get_db_config_service() if self.user_id is not None else None
+
+        async def setting(key: str) -> str:
+            value = await config.get_config_value(key, user_id=self.user_id) if config else None
+            return str(value or "").strip() or str(getattr(app_config, key) or "").strip()
+
+        api_key = await setting("fish_audio_api_key")
+        if not api_key:
+            raise RuntimeError("请在生成参数中配置 Fish Audio API Key，或设置 FISH_AUDIO_API_KEY。")
+        model = await setting("fish_audio_model_id") or DEFAULT_FISH_AUDIO_TTS_MODEL
+        voice_id = (voice or "").strip() or await setting("fish_audio_reference_id")
+        rate = (rate or "").strip() or "+0%"
+        percent = re.fullmatch(r"([+-]?\d+(?:\.\d+)?)%", rate)
+        if percent is None or not -50 <= float(percent[1]) <= 100:
+            raise RuntimeError("Fish Audio 语速需为 -50% 到 +100% 的百分比。")
+        speed = 1 + float(percent[1]) / 100
+        headers = {"Authorization": f"Bearer {api_key}", "model": model}
+
+        async def synthesize(session: SharedSessionView, text: str) -> Tuple[bytes, str]:
+            payload: Dict[str, Any] = {"text": text, "format": "mp3", "prosody": {"speed": speed}}
+            if voice_id:
+                payload["reference_id"] = voice_id
+            async with session.post(
+                FISH_AUDIO_TTS_URL, json=payload, headers=headers, allow_redirects=False
+            ) as response:
+                if response.status != 200:
+                    hint = {
+                        401: "请检查 API Key。",
+                        402: "请检查所选模型和 API 额度。",
+                        429: "请求频率过高，请稍后重试。",
+                    }.get(response.status, "请检查模型和音色 ID，或稍后重试。")
+                    raise RuntimeError(f"Fish Audio 语音合成失败（HTTP {response.status}）。{hint}")
+                audio = await response.read()
+                if not audio or response.content_type not in {"audio/mpeg", "audio/mp3", "application/octet-stream"}:
+                    raise RuntimeError("Fish Audio 未返回有效的 MP3 音频。")
+                return audio, ".mp3"
+
+        return await self._generate_http_slide_audios(
+            provider="fish_audio",
+            project_id=project_id,
+            slide_indices=slide_indices,
+            language=language,
+            voice_id=voice_id,
+            rate=rate,
+            cache_prefix=f"model={model}",
+            synthesize=synthesize,
+            force_regenerate=force_regenerate,
+            uploads_dir=uploads_dir,
+            progress_callback=progress_callback,
+        )
+
     async def _generate_project_slide_audios_custom_tts_api(
         self,
         *,
@@ -1056,6 +1127,46 @@ class NarrationService:
             self.user_id,
         )
 
+        async def synthesize(session: SharedSessionView, text: str) -> Tuple[bytes, str]:
+            params = {"text": text, "speaker": speaker, "speed": speed, "novasr": novasr}
+            async with session.get(api_url, params=params) as resp:
+                audio_bytes = await resp.read()
+                if resp.status >= 400:
+                    raw_text = audio_bytes.decode("utf-8", errors="ignore")
+                    raise RuntimeError(f"custom_tts_api failed: HTTP {resp.status} {raw_text[:500]}")
+                if not audio_bytes:
+                    raise RuntimeError("custom_tts_api returned empty audio bytes")
+                return audio_bytes, _audio_extension_from_content_type(resp.headers.get("Content-Type", ""))
+
+        return await self._generate_http_slide_audios(
+            provider=provider,
+            project_id=project_id,
+            slide_indices=slide_indices,
+            language=language,
+            voice_id=voice_id,
+            rate=rate,
+            cache_prefix=f"url={api_url};speaker={speaker};speed={speed};novasr={novasr}",
+            synthesize=synthesize,
+            force_regenerate=force_regenerate,
+            uploads_dir=uploads_dir,
+            progress_callback=progress_callback,
+        )
+
+    async def _generate_http_slide_audios(
+        self,
+        *,
+        provider: str,
+        project_id: str,
+        slide_indices: Optional[List[int]],
+        language: str,
+        voice_id: str,
+        rate: str,
+        cache_prefix: str,
+        synthesize: Callable[[SharedSessionView, str], Awaitable[Tuple[bytes, str]]],
+        force_regenerate: bool,
+        uploads_dir: str,
+        progress_callback: Optional[Callable[[int, int], Awaitable[None]]],
+    ) -> List[NarrationAudioResult]:
         from .narration_audio_repository import NarrationAudioRepository
 
         audio_repo = NarrationAudioRepository()
@@ -1095,13 +1206,12 @@ class NarrationService:
                         await mark_done()
                         continue
 
-                    cache_text = f"url={api_url};speaker={speaker};speed={speed};novasr={novasr}|{text}"
                     content_hash = _hash_for_tts(
                         provider=provider,
                         language=language,
                         voice=voice_id,
                         rate=rate,
-                        text=cache_text,
+                        text=f"{cache_prefix}|{text}",
                     )
                     cached_row = await audio_repo.get_cached_audio(
                         project_id=project_id,
@@ -1133,21 +1243,7 @@ class NarrationService:
                         await mark_done()
                         continue
 
-                    params = {
-                        "text": text,
-                        "speaker": speaker,
-                        "speed": speed,
-                        "novasr": novasr,
-                    }
-                    async with session.get(api_url, params=params) as resp:
-                        audio_bytes = await resp.read()
-                        if resp.status >= 400:
-                            raw_text = audio_bytes.decode("utf-8", errors="ignore")
-                            raise RuntimeError(f"custom_tts_api failed: HTTP {resp.status} {raw_text[:500]}")
-                        if not audio_bytes:
-                            raise RuntimeError("custom_tts_api returned empty audio bytes")
-                        ext = _audio_extension_from_content_type(resp.headers.get("Content-Type", ""))
-
+                    audio_bytes, ext = await synthesize(session, text)
                     filename = f"slide_{script.slide_index}_{content_hash[:12]}{ext}"
                     out_path = os.path.join(base_dir, filename)
                     audio_format = ext.lstrip(".") or "wav"

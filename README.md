@@ -473,6 +473,7 @@ APRYSE_LICENSE_KEY=...
 
 - **标准 PPTX** 依赖 `APRYSE_LICENSE_KEY`；**图片型 PPTX**（`/api/projects/{project_id}/export/pptx-images`）不依赖 Apryse，更适合复杂 CSS/图标保真。  
 - 反向代理后图片仍指向 `localhost` 时，请在 Web「应用配置」中设置正确的 **BASE_URL**，详见 [docs/base_url_configuration.md](docs/base_url_configuration.md)。  
+- 使用 Fish Audio 生成讲解音频时，在「生成参数 → TTS 语音合成 → Fish Audio」填写 API Key，再在编辑器的讲解工具或无人值守设置中选择 **Fish Audio**。默认模型为 `s2.1-pro-free`，音色 ID 可留空。服务端也可以通过 `FISH_AUDIO_API_KEY`、`FISH_AUDIO_MODEL_ID` 和 `FISH_AUDIO_REFERENCE_ID` 提供默认配置。[Fish Audio API 文档](https://docs.fish.audio/api-reference/endpoint/openapi-v1/text-to-speech)
 - 讲解视频需要本机 / 容器内可用的 `ffmpeg`。  
 
 ---

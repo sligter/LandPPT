@@ -12,6 +12,7 @@ from fastapi import FastAPI
 
 from landppt.api import global_master_template_api as api
 from landppt.ai.base import AIProvider
+from landppt.services.prompts.editorial_design import EDITORIAL_DESIGN_RULES
 from landppt.services.template.global_master_template_service import (
     GlobalMasterTemplateService,
 )
@@ -32,8 +33,9 @@ REFERENCE = dict(
     "mode", ["text_only", "reference_style", "exact_replica", "pptx_extract"]
 )
 async def test_model_chunks_and_preview_arrive_before_completion_for_all_modes(
-    monkeypatch, mode
+    monkeypatch, caplog, mode
 ):
+    caplog.set_level("INFO", logger=GlobalMasterTemplateService.__module__)
     service = GlobalMasterTemplateService(user_id=42)
     finish = asyncio.Event()
     calls = []
@@ -53,6 +55,7 @@ async def test_model_chunks_and_preview_arrive_before_completion_for_all_modes(
     )
 
     async def collect(**kwargs):
+        kwargs["on_first_packet"]()
         return await AIProvider.collect_streamed_chat_completion(provider, **kwargs)
 
     provider.collect_streamed_chat_completion = collect
@@ -100,10 +103,20 @@ async def test_model_chunks_and_preview_arrive_before_completion_for_all_modes(
     assert len(calls) == 1 and calls[0]["model"] == "template-test"
     assert closed == [True]
     content = calls[0]["messages"][-1].content
+    prompt = (
+        content
+        if isinstance(content, str)
+        else next(part.text for part in content if hasattr(part, "text"))
+    )
+    assert prompt.count(EDITORIAL_DESIGN_RULES) == 1
     images = [part.image_url["url"] for part in content if hasattr(part, "image_url")]
     assert len(images) == (0 if mode == "text_only" else 2)
     assert all(url.startswith("https://assets.test/") for url in images)
     assert extraction.await_count == (1 if mode == "pptx_extract" else 0)
+    timing = [record.args for record in caplog.records if record.msg.startswith("Template model stream")]
+    assert [args[3] for args in timing] == ["started", "first_packet", "first_text", "ended"]
+    assert len({args[0] for args in timing}) == 1
+    assert timing[-1][5] == "completed"
 
 
 @pytest.mark.asyncio

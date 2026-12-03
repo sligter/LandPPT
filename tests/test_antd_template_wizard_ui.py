@@ -13,7 +13,7 @@ HTML = '<html><body style="margin:0;width:1280px;height:720px;background:#e8eef5
 NEXT = HTML.replace("项目协作计划", "新版协作计划")
 
 
-def setup_wizard(page, load, cached=HTML):
+def setup_wizard(page, load, cached=HTML, *, status="ready"):
     state = setup_workspace(page, load, mode="free")
     state.update(
         template=cached,
@@ -21,7 +21,7 @@ def setup_wizard(page, load, cached=HTML):
         fail_confirm=False,
         fail_adjust=False,
         stream_error=False,
-        template_status="ready",
+        template_status=status,
         confirmed=False,
     )
 
@@ -187,6 +187,23 @@ def test_new_template_generates_once_and_stream_failure_has_no_automatic_retry(u
     ).to_be_visible()
     assert len(state["template_writes"]) == 2
     assert page.evaluate("testStreams.length") == 0
+
+
+def test_retry_starts_fresh_generation_when_saved_status_is_generating(ui_page):
+    page, load = ui_page
+    state, dialog = setup_wizard(page, load, cached=None, status="generating")
+    expect(dialog.get_by_text("后台模板正在生成，请稍后检查结果。")).to_be_visible()
+    assert not state["template_writes"]
+
+    dialog.get_by_role("button", name="重新生成", exact=True).click()
+
+    expect(dialog.get_by_role("button", name="确认并开始生成PPT", exact=True)).to_be_enabled()
+    assert state["template_writes"] == [
+        (
+            "/api/projects/ui-generator/free-template/generate",
+            dict(force=True, stream=True),
+        )
+    ]
 
 
 def test_adjustment_warns_before_replacing_source_and_keeps_draft_on_cancel(ui_page):

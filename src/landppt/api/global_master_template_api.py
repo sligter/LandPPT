@@ -2,9 +2,9 @@
 Global Master Template API endpoints
 """
 
-import asyncio
 import json
 import logging
+from contextlib import aclosing
 from typing import List, Optional
 from fastapi import APIRouter, HTTPException, Depends, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -19,7 +19,7 @@ from ..auth.middleware import get_current_user_required
 from ..core.config import app_config
 from ..database.database import AsyncSessionLocal
 from ..services.credits_service import CreditsService
-from ..web.responses import ClosingStreamingResponse
+from ..web.responses import ClosingStreamingResponse, with_sse_heartbeat
 
 logger = logging.getLogger(__name__)
 
@@ -200,37 +200,23 @@ async def get_template_by_id(template_id: int, user=Depends(get_current_user_req
         raise HTTPException(status_code=500, detail="Failed to get template")
 
 
-async def _template_generation_events(events, on_complete, heartbeat_seconds=10):
-    """Keep slow preparation/model calls alive and close upstream on disconnect."""
-    pending = None
-    try:
-        yield 'data: ' + json.dumps({'type': 'status', 'message': '正在请求 AI 生成…'}, ensure_ascii=False) + '\n\n'
-        while True:
-            pending = asyncio.create_task(anext(events))
-            while True:
-                done, _ = await asyncio.wait({pending}, timeout=heartbeat_seconds)
-                if done:
-                    break
-                yield ': heartbeat\n\n'
-            try:
-                item = pending.result()
-            except StopAsyncIteration:
+def _template_generation_events(events, on_complete, heartbeat_seconds=10):
+    async def frames():
+        try:
+            async with aclosing(events):
+                yield 'data: ' + json.dumps({'type': 'status', 'message': '正在请求 AI 生成…'}, ensure_ascii=False) + '\n\n'
+                async for item in events:
+                    if item['type'] == 'complete':
+                        await on_complete()
+                    yield 'data: ' + json.dumps(item, ensure_ascii=False) + '\n\n'
+                    if item['type'] in {'complete', 'error'}:
+                        return
                 raise ValueError('连接已中断，未收到模板生成完成确认。')
-            finally:
-                pending = None
-            if item['type'] == 'complete':
-                await on_complete()
-            yield 'data: ' + json.dumps(item, ensure_ascii=False) + '\n\n'
-            if item['type'] in {'complete', 'error'}:
-                return
-    except Exception as exc:
-        logger.exception('Failed to stream template generation')
-        yield 'data: ' + json.dumps({'type': 'error', 'message': str(exc) or '模板生成失败，请重试'}, ensure_ascii=False) + '\n\n'
-    finally:
-        if pending is not None:
-            pending.cancel()
-            await asyncio.gather(pending, return_exceptions=True)
-        await events.aclose()
+        except Exception as exc:
+            logger.exception('Failed to stream template generation')
+            yield 'data: ' + json.dumps({'type': 'error', 'message': str(exc) or '模板生成失败，请重试'}, ensure_ascii=False) + '\n\n'
+
+    return with_sse_heartbeat(frames(), interval_seconds=heartbeat_seconds)
 
 
 @router.post("/generate")

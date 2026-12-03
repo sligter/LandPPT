@@ -97,6 +97,8 @@ class AIProvider(ABC):
     ) -> AIResponse:
         """Collect a provider's text stream; unavailable usage is not estimated."""
         on_chunk = kwargs.pop("on_chunk", None)
+        # The compatibility collector only sees text, after provider filtering.
+        kwargs.pop("on_first_packet", None)
         chunks = []
         async with aclosing(self.stream_chat_completion(messages, **kwargs)) as stream:
             async for chunk in stream:

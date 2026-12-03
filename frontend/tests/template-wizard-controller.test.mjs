@@ -65,9 +65,9 @@ test('empty source cannot confirm and applying code changes only local preview',
   assert.equal(h.requests.filter(item => item.method === 'POST').length, 0);
   h.controller.editDraft(NEXT); h.controller.applyDraft(); assert.equal(h.controller.getSnapshot().html, NEXT);
 });
-test('generation parses split UTF8, CRLF, final event without newline and cancels the reader', async t => {
+test('generation ignores heartbeat comments and parses split UTF8, CRLF and the final event', async t => {
   const h = setup(t); await open(h); const generation = h.controller.generate(true); await until(() => h.streams.length === 1);
-  const bytes = new TextEncoder().encode('data: {"type":"preview","html_template":"中文预览"}\r\n\r\ndata: {"type":"complete","html_template":"完整中文母版"}');
+  const bytes = new TextEncoder().encode(': heartbeat\r\n\r\ndata: {"type":"preview","html_template":"中文预览"}\r\n\r\ndata: {"type":"complete","html_template":"完整中文母版"}');
   for (let index = 0; index < bytes.length; index++) h.streams[0].enqueue(bytes.slice(index, index + 1));
   h.streams[0].close(); await generation;
   assert.equal(h.controller.getSnapshot().html, '完整中文母版'); assert.equal(h.controller.getSnapshot().ready, true);
@@ -97,12 +97,21 @@ test('EOF or server error never automatically retries a paid generation', async 
 });
 test('known background generation is only read and never duplicated', async t => {
   const h = setup(t); h.state.cached = { status: 'generating' }; await open(h);
-  await h.controller.generate(); assert.equal(h.streams.length, 0); assert.equal(h.controller.getSnapshot().ready, false);
+  await h.controller.generate(false); assert.equal(h.streams.length, 0); assert.equal(h.controller.getSnapshot().ready, false);
   assert.match(h.controller.getSnapshot().notice, /没有重复生成/);
   h.state.cached = { template: { html_template: HTML }, status: 'ready' }; await h.controller.check();
   assert.equal(h.controller.getSnapshot().ready, true);
   h.state.cached.status = 'generating'; await h.controller.check(); await h.controller.confirm();
   assert.equal(h.controller.getSnapshot().ready, false); assert.equal(h.requests.filter(item => item.method === 'POST').length, 0);
+});
+test('explicit regeneration submits force even when the saved status is generating', async t => {
+  const h = setup(t); h.state.cached = { status: 'generating' }; await open(h);
+  assert.equal(h.streams.length, 0);
+  const generation = h.controller.generate(true); await until(() => h.streams.length === 1);
+  assert.deepEqual(JSON.parse(h.requests.at(-1).body), { force: true, stream: true });
+  h.send({ type: 'complete', html_template: NEXT }); await generation;
+  assert.equal(h.controller.getSnapshot().draft, NEXT);
+  assert.equal(h.controller.getSnapshot().ready, true);
 });
 test('closing during generation releases reader and reopening does not automatically retry', async t => {
   const h = setup(t); await open(h); const generation = h.controller.generate(); await until(() => h.streams.length === 1);

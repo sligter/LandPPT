@@ -345,11 +345,15 @@ Saved unconfirmed templates are reused. Missing templates generate once after
 the user's Start action, using the existing streaming POST (`force`, `stream`,
 Accept SSE). Automatic mutation retries are removed: closing/losing a stream
 stops reception, keeps drafts and offers a readonly result check. A reported
-background generation disables confirmation and avoids duplicate POSTs. Explicit
-regeneration warns when the previous result is uncertain or source edits would
-be replaced. Fetch/JSON reading each have fifteen-second limits, extended to
-five minutes for AI adjustment; the template stream has a two-minute idle limit. Abort signals,
-readers, confirmation dialogs and late responses belong to the current operation.
+background generation disables confirmation and avoids automatic duplicate POSTs.
+Explicit regeneration warns when the previous result is uncertain or source edits
+would be replaced, then sends a forced POST even if the saved status is generating.
+The service serializes generation through its project lock and resets an interrupted
+stream to pending after releasing the model stream. The server sends SSE comments
+every ten seconds when no template event is ready. Each heartbeat keeps the
+two-minute browser idle timer from expiring. Fetch/JSON reading each have fifteen-second
+limits, extended to five minutes for AI adjustment. Abort signals, readers,
+confirmation dialogs and late responses belong to the current operation.
 
 Preview application is local; confirmation submits current source even when it
 has not been applied to the preview, along with library/name fields. AI adjustment

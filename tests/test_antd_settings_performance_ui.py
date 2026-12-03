@@ -59,6 +59,12 @@ def test_settings_repeated_switches_preserve_drafts_dependencies_and_save(
     page.get_by_role("tab", name="生成参数", exact=True).click()
     speed = page.locator('[name="custom_tts_api_speed"]')
     speed.fill("1.25")
+    fish_key = page.locator('[name="fish_audio_api_key"]')
+    expect(fish_key).to_have_attribute("type", "password")
+    fish_key.fill("fish-test-key")
+    page.get_by_role("textbox", name="Fish Audio 模型", exact=True).fill("s3-pro")
+    page.locator('[name="fish_audio_reference_id"]').fill("test-voice")
+    choose(page, page.locator("#field-unattended_tts_provider"), "Fish Audio")
     temperature = page.locator("#field-temperature")
     temperature.fill("1.2")
     page.get_by_role("tab", name="决策模型配置", exact=True).click()
@@ -87,6 +93,10 @@ def test_settings_repeated_switches_preserve_drafts_dependencies_and_save(
     assert writes[0][0].endswith("/generation_params")
     assert writes[0][1]["config"]["custom_tts_api_speed"] == "1.25"
     assert writes[0][1]["config"]["temperature"] == "1.2"
+    assert writes[0][1]["config"]["fish_audio_api_key"] == "fish-test-key"
+    assert writes[0][1]["config"]["fish_audio_model_id"] == "s3-pro"
+    assert writes[0][1]["config"]["fish_audio_reference_id"] == "test-voice"
+    assert writes[0][1]["config"]["unattended_tts_provider"] == "fish_audio"
     assert not errors
 
 

@@ -7,6 +7,7 @@ from typing import Dict, Any
 import json
 import logging
 
+from .editorial_design import EDITORIAL_DESIGN_RULES
 from .system_prompts import SystemPrompts
 from .prompt_utils import apply_page_number_prompt_filter
 from ..prompt_asset_service import strip_base64_image_payloads_for_prompt
@@ -57,9 +58,9 @@ class DesignPrompts:
 **固定画布系统**
 - 1280×720 固定画布，无滚动条；使用 border-box，仅根容器与安全裁切层使用 overflow:hidden，不能靠裁切隐藏正文。
 - 先确定主体的列宽，再估算文字换行、行高和高度；可用高度扣除实际锚点区、安全边距和间距。纵向堆叠计算高度总和，并列区域取各列高度的最大值，计入 padding、gap，为换行误差留余量。
-- Flex/Grid 子项设置 min-width:0、min-height:0；由内容关系决定行列和对齐，不强制等高卡片或三段式骨架。
+- Flex/Grid 子项设置 min-width:0、min-height:0。
 - 未指定字号时，正文优先 22–28px，辅助文字不低于 14px；正文不靠缩成小字来容纳内容。
-- 内容少：放大核心文字或视觉主体，让内容组在可用区域内居中或围绕焦点布局；内容适中：用一个主视觉组织辅助信息。
+- 内容少：放大核心文字或视觉主体，围绕焦点安排留白。
 - 内容多：先调整分组、列宽和版式，再压缩冗余表述，保留关键事实、数字及限定条件；不用 ellipsis / line-clamp 截断关键信息。
 - 扩大外层容器不等于扩大主体。留白服务于焦点和阅读顺序，不设统一填充率或字数门槛；禁止为凑满页面编造事实、数字或例证。
 """.strip()
@@ -79,7 +80,7 @@ class DesignPrompts:
     def _build_template_guidance_context() -> str:
         return """
 **模板理解方向**
-模板提供配色、字体、组件风格和稳定锚点；主体布局由本页内容决定，不照搬示例的内容密度、分栏或卡片数量。
+从模板沿用符合编辑式设计规范的配色、字体和稳定锚点；主体布局由本页内容决定，不照搬示例的内容密度、分栏或容器样式。
 """.strip()
 
     @staticmethod
@@ -491,6 +492,8 @@ composition_brief 的六个字段均为非空字符串：
 {template_context}
 {DesignPrompts._build_template_guidance_context()}
 
+{EDITORIAL_DESIGN_RULES}
+
 为第 {page_number} / {total_pages} 页生成完整 PPT HTML：{slide_title}（{slide_type}）。
 {locked_zones}
 
@@ -504,9 +507,8 @@ composition_brief 的六个字段均为非空字符串：
 {context_info}
 
 **职责与取舍**
-用户明确要求优先；整套设计系统负责视觉规范，composition_brief 负责本页意图、已有信息关系和跨页节奏，具体布局由你决定。版式建议可调整，关键事实不可丢失。
-可见标题、图例、短标签和正文都来自观众内容及有材料依据的图表数据。把机制画出来，禁止把制作备注、提示词、
-布局参数、绘制动作或推理过程转成任何观众可见的文字。图解节拍只用 HTML 属性表达。
+在编辑式设计规范内落实用户的明确要求。沿用整套视觉规范，参考 composition_brief 的本页意图、信息关系和跨页节奏，按内容构图并保留关键事实。
+可见文字只取自观众内容和有据的图表数据。用图解表达机制，制作备注、提示词、布局参数、绘制动作和推理不得出现在画面中。图解节拍只用 HTML 属性表达。
 
 {DesignPrompts._build_design_quality_context()}
 {DesignPrompts._build_canvas_system_context()}

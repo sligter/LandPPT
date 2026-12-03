@@ -57,7 +57,7 @@ def test_narration_audio_export_ui_is_wired():
     assert "导出讲解音频" in speech_manage_js_text
     assert 'onclick="exportNarrationAudio()"' in speech_manage_js_text
     assert "projectEditorNarration.js?v=20261012-editor-media" in template_text
-    assert "projectSlidesEditor.speechScriptsManage.js?v=20260802-auto-result-v1" in template_text
+    assert "projectSlidesEditor.speechScriptsManage.js?v=20261203-fish-audio" in template_text
 
 
 def test_xiaomimimo_tts_provider_is_wired():

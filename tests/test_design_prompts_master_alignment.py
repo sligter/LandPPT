@@ -5,6 +5,7 @@ import copy
 import pytest
 
 from landppt.services.prompts import design_prompts as prompts_module
+from landppt.services.prompts.editorial_design import EDITORIAL_DESIGN_RULES
 
 
 @pytest.fixture(params=["single", "template"])
@@ -51,7 +52,9 @@ def test_one_authoritative_design_system_and_intact_inputs(build_prompt):
     assert slide == original
     assert prompt.count("**整套设计系统**") == 1
     assert prompt.count("**固定画布系统**") == 1
-    assert "用户明确要求优先" in prompt
+    assert prompt.count(EDITORIAL_DESIGN_RULES) == 1
+    assert prompt.index(EDITORIAL_DESIGN_RULES) < prompt.index("为第 2 / 5 页")
+    assert "在编辑式设计规范内落实用户的明确要求" in prompt
     assert len(prompt) < 2200
 
 
@@ -83,6 +86,7 @@ def test_page_number_opt_out_keeps_layout_and_content_constraints(build_prompt):
     assert "1280×720" in prompt
     assert "先确定主体的列宽" in prompt
     assert "<!DOCTYPE html>" in prompt
+    assert prompt.count(EDITORIAL_DESIGN_RULES) == 1
 
 
 def test_single_entry_preserves_custom_requirements(monkeypatch):

@@ -170,9 +170,10 @@
                                                 </div>
                                                 <div class="speech-compact-field">
                                                     <span class="speech-compact-label">语音服务</span>
-                                                    <select class="speech-form-select" id="narrationTtsProvider" style="width: 180px;" onchange="handleNarrationProviderChange()">
+                                                    <select class="speech-form-select" id="narrationTtsProvider" aria-label="语音服务" style="width: 180px;" onchange="handleNarrationProviderChange()">
                                                         <option value="edge_tts" ${narrationTtsProvider === 'edge_tts' ? 'selected' : ''}>Edge-TTS</option>
                                                         <option value="xiaomimimo" ${narrationTtsProvider === 'xiaomimimo' ? 'selected' : ''}>Xiaomi Mimo TTS</option>
+                                                        <option value="fish_audio" ${narrationTtsProvider === 'fish_audio' ? 'selected' : ''}>Fish Audio</option>
                                                         <option value="custom_tts_api" ${narrationTtsProvider === 'custom_tts_api' ? 'selected' : ''}>Custom TTS API</option>
                                                         <option value="comfyuiapi" ${narrationTtsProvider === 'comfyuiapi' ? 'selected' : ''}>ComfyUI Qwen3-TD</option>
                                                     </select>

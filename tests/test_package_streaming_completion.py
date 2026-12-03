@@ -2,7 +2,7 @@
 
 import asyncio
 import json
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -68,6 +68,7 @@ async def streaming_runtime(body):
         assert payload["stream_options"] == {"include_usage": True}
         assert "stream_response" not in payload
         assert "on_chunk" not in payload
+        assert "on_first_packet" not in payload
         return httpx.Response(
             200, headers={"content-type": "text/event-stream"}, stream=body
         )
@@ -126,6 +127,40 @@ async def test_chunk_callback_receives_visible_text_before_completion(monkeypatc
     assert data["pages"][0]["title"] == "完整内容"
     assert audit["usage"]["total_tokens"] == 26
     assert body.closed and len(requests) == 1
+
+
+@pytest.mark.asyncio
+async def test_first_model_packet_is_observed_before_visible_text():
+    first_packet, resume = asyncio.Event(), asyncio.Event()
+    received = []
+
+    class SlowTextBody(SSEBody):
+        async def __aiter__(self):
+            async with aclosing(super().__aiter__()) as chunks:
+                yield await anext(chunks)
+                await resume.wait()
+                async for chunk in chunks:
+                    yield chunk
+
+    async def on_chunk(text):
+        received.append(text)
+
+    body = SlowTextBody()
+    async with streaming_runtime(body) as (_, provider, _):
+        task = asyncio.create_task(provider.collect_streamed_chat_completion(
+            [], on_first_packet=first_packet.set, on_chunk=on_chunk,
+        ))
+        try:
+            await asyncio.wait_for(first_packet.wait(), 2)
+            assert received == []
+            resume.set()
+            result = await asyncio.wait_for(task, 2)
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+    assert "".join(received) == result.content
+    assert "内部推理" not in result.content
+    assert body.closed
 
 
 @pytest.mark.asyncio
@@ -267,12 +302,13 @@ async def test_responses_api_forwards_text_deltas_and_preserves_final_usage():
                 yield SimpleNamespace(type="response.output_text.delta", delta=delta)
 
         async def get_final_response(self):
-            assert received == ['{"reply":"准备', '调整"}']
+            assert received == ["first_packet", '{"reply":"准备', '调整"}']
             return final
 
     @asynccontextmanager
     async def stream(**kwargs):
         assert "on_chunk" not in kwargs
+        assert "on_first_packet" not in kwargs
         try:
             yield Events()
         finally:
@@ -286,7 +322,9 @@ async def test_responses_api_forwards_text_deltas_and_preserves_final_usage():
         return_value=SimpleNamespace(responses=SimpleNamespace(stream=stream)),
     ):
         provider = OpenAIProvider({"model": "test", "use_responses_api": True})
-    result = await provider.collect_streamed_chat_completion([], on_chunk=on_chunk)
+    result = await provider.collect_streamed_chat_completion(
+        [], on_chunk=on_chunk, on_first_packet=lambda: received.append("first_packet"),
+    )
     assert result.content == final.output_text
     assert result.usage["total_tokens"] == 7 and closed
 
