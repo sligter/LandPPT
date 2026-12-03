@@ -1,7 +1,7 @@
 """
 Enhanced Research Service with SearXNG and Deep Content Analysis
 
-This service integrates multiple search providers (Tavily, DeepSeek, SearXNG, Keenable) with deep content
+This service integrates multiple search providers (Tavily, DeepSeek, SearXNG, Keenable, SpecStream) with deep content
 extraction and analysis using LangChain and BeautifulSoup for comprehensive research.
 """
 
@@ -21,6 +21,7 @@ from ..deep_research_service import DEEPResearchService, ResearchReport, Researc
 from ..prompts.system_prompts import SystemPrompts
 from .searxng_provider import SearXNGContentProvider, SearXNGSearchResponse
 from .keenable_provider import KeenableAccessError, KeenableContentProvider, KeenableSearchError
+from .specstream_provider import SpecStreamAccessError, SpecStreamContentProvider, SpecStreamSearchError
 from .content_extractor import WebContentExtractor, ExtractedContent
 from ..runtime.ai_execution import scoped_ai_conversation
 
@@ -41,6 +42,7 @@ class EnhancedResearchStep:
     duration: float = 0.0
     deepseek_results: Optional[List[Dict[str, Any]]] = None
     keenable_results: Optional[List[Dict[str, Any]]] = None
+    specstream_results: Optional[List[Dict[str, Any]]] = None
 
 
 @dataclass
@@ -69,6 +71,7 @@ class EnhancedResearchService:
         self.deepseek_provider = self.deep_research_service.deepseek_provider
         self.searxng_provider = SearXNGContentProvider(user_id=user_id)
         self.keenable_provider = KeenableContentProvider(user_id=user_id)
+        self.specstream_provider = SpecStreamContentProvider(user_id=user_id)
         self.content_extractor = WebContentExtractor()
         
         # Text processing - 使用基于 max_tokens 的简单快速分块策略
@@ -210,6 +213,8 @@ class EnhancedResearchService:
             return ai_available and deepseek_available
         if provider == 'keenable':
             return ai_available
+        if provider == 'specstream':
+            return ai_available and self.specstream_provider.is_available()
         return ai_available and (tavily_available or searxng_available)
     
     def get_available_providers(self) -> List[str]:
@@ -224,6 +229,8 @@ class EnhancedResearchService:
         # Keenable is keyless, so only advertise it when it has been selected.
         if self.deep_research_service._get_research_provider_sync() == 'keenable':
             providers.append('keenable')
+        if self.specstream_provider.is_available():
+            providers.append('specstream')
         return providers
 
     async def _get_user_max_tokens(self) -> int:
@@ -424,7 +431,10 @@ class EnhancedResearchService:
             # Step 2: Execute research steps with multiple providers
             research_steps = []
             keenable_failure = None
-            provider_stats = {'tavily': 0, 'deepseek': 0, 'searxng': 0, 'keenable': 0, 'content_extraction': 0}
+            specstream_failure = None
+            provider_stats = {
+                'tavily': 0, 'deepseek': 0, 'searxng': 0, 'keenable': 0, 'specstream': 0, 'content_extraction': 0
+            }
 
             for i, step_plan in enumerate(research_plan, 1):
                 await self._emit_stream_event(
@@ -453,6 +463,11 @@ class EnhancedResearchService:
                 except KeenableSearchError as error:
                     keenable_failure = error
                     logger.warning("Keenable search failed at step %s: %s", i, error)
+                except SpecStreamAccessError:
+                    raise
+                except SpecStreamSearchError as error:
+                    specstream_failure = error
+                    logger.warning("SpecStream search failed at step %s: %s", i, error)
 
                 # Add delay between steps
                 if i < len(research_plan):
@@ -460,6 +475,8 @@ class EnhancedResearchService:
 
             if keenable_failure is not None and not research_steps:
                 raise KeenableSearchError("All Keenable searches failed.") from keenable_failure
+            if specstream_failure is not None and not research_steps:
+                raise SpecStreamSearchError("All SpecStream searches failed.") from specstream_failure
 
             # Step 3: Analyze all collected content
             content_analysis = await self._analyze_collected_content(
@@ -608,6 +625,7 @@ class EnhancedResearchService:
         use_searxng = research_provider in ['searxng', 'both'] and self.searxng_provider.is_available()
         use_deepseek = research_provider == 'deepseek'
         use_keenable = research_provider == 'keenable'
+        use_specstream = research_provider == 'specstream'
         
         # Execute searches with available providers
         search_tasks = []
@@ -621,6 +639,8 @@ class EnhancedResearchService:
             search_tasks.append(self.deepseek_provider.search(step_plan['query'], ori_question=topic))
         if use_keenable:
             search_tasks.append(self.keenable_provider.search(step_plan['query'], language))
+        if use_specstream:
+            search_tasks.append(self.specstream_provider.search(step_plan['query'], language))
         
         # Execute searches concurrently
         search_results = await asyncio.gather(*search_tasks, return_exceptions=True)
@@ -630,6 +650,7 @@ class EnhancedResearchService:
         searxng_results = None
         deepseek_results = None
         keenable_results = None
+        specstream_results = None
         
         result_index = 0
         if use_tavily:
@@ -662,11 +683,24 @@ class EnhancedResearchService:
                 raise result
             keenable_results = result
             provider_stats['keenable'] = provider_stats.get('keenable', 0) + 1
+            result_index += 1
+
+        if use_specstream:
+            result = search_results[result_index]
+            if isinstance(result, SpecStreamSearchError):
+                raise result
+            if isinstance(result, Exception):
+                raise SpecStreamSearchError(f"SpecStream request failed ({type(result).__name__})") from result
+            if isinstance(result, BaseException):
+                raise result
+            specstream_results = result
+            provider_stats['specstream'] = provider_stats.get('specstream', 0) + 1
         
         step.tavily_results = tavily_results
         step.searxng_results = searxng_results
         step.deepseek_results = deepseek_results
         step.keenable_results = keenable_results
+        step.specstream_results = specstream_results
 
         await self._emit_stream_event(
             event_callback,
@@ -679,12 +713,15 @@ class EnhancedResearchService:
                 "searxng_results": searxng_results.to_dict() if searxng_results else None,
                 "deepseek_results": deepseek_results or [],
                 "keenable_results": keenable_results or [],
+                "specstream_results": specstream_results or [],
             },
         )
         
         # Extract content from URLs if enabled
         if ai_config.research_enable_content_extraction:
-            urls = self._collect_urls_from_results(tavily_results, searxng_results, deepseek_results, keenable_results)
+            urls = self._collect_urls_from_results(
+                tavily_results, searxng_results, deepseek_results, keenable_results, specstream_results
+            )
             if urls:
                 if use_deepseek:
                     step.extracted_content = await self._fetch_with_deepseek(urls[:10])
@@ -747,12 +784,13 @@ class EnhancedResearchService:
     def _collect_urls_from_results(self, tavily_results: Optional[List[Dict[str, Any]]],
                                  searxng_results: Optional[SearXNGSearchResponse],
                                  deepseek_results: Optional[List[Dict[str, Any]]] = None,
-                                 keenable_results: Optional[List[Dict[str, Any]]] = None) -> List[str]:
+                                 keenable_results: Optional[List[Dict[str, Any]]] = None,
+                                 specstream_results: Optional[List[Dict[str, Any]]] = None) -> List[str]:
         """Collect URLs from all search results"""
         urls = []
 
         # Collect from providers that return normalized result dictionaries.
-        for results in (tavily_results, deepseek_results, keenable_results):
+        for results in (tavily_results, deepseek_results, keenable_results, specstream_results):
             for result in results or []:
                 url = result.get('url')
                 if url and url not in urls:
@@ -829,6 +867,14 @@ class EnhancedResearchService:
                 content_parts.append(f"   内容: {result.get('content', 'No content')[:300]}...")
                 content_parts.append("")
 
+        if step.specstream_results:
+            content_parts.append("=== SpecStream搜索结果 ===")
+            for i, result in enumerate(step.specstream_results[:5], 1):
+                content_parts.append(f"{i}. {result.get('title', 'No title')}")
+                content_parts.append(f"   URL: {result.get('url', 'No URL')}")
+                content_parts.append(f"   内容: {result.get('content', 'No content')[:300]}...")
+                content_parts.append("")
+
         # Add extracted content
         if step.extracted_content:
             content_parts.append("=== 深度内容提取 ===")
@@ -897,6 +943,7 @@ class EnhancedResearchService:
             'deepseek_results': 0,
             'searxng_results': 0,
             'keenable_results': 0,
+            'specstream_results': 0,
             'extracted_pages': 0,
             'total_words': 0
         }
@@ -916,6 +963,10 @@ class EnhancedResearchService:
             if step.keenable_results:
                 content_stats['keenable_results'] += len(step.keenable_results)
                 total_sources += len(step.keenable_results)
+
+            if step.specstream_results:
+                content_stats['specstream_results'] += len(step.specstream_results)
+                total_sources += len(step.specstream_results)
 
             if step.extracted_content:
                 content_stats['extracted_pages'] += len(step.extracted_content)
@@ -1018,6 +1069,12 @@ class EnhancedResearchService:
                     if url and url not in all_sources:
                         all_sources.append(url)
 
+            if step.specstream_results:
+                for result in step.specstream_results:
+                    url = result.get('url')
+                    if url and url not in all_sources:
+                        all_sources.append(url)
+
         # Generate executive summary directly from research content
         summary_prompt = f"""
 当前日期/Current date：{datetime.now().strftime("%Y-%m-%d")}
@@ -1090,6 +1147,7 @@ class EnhancedResearchService:
                 'deepseek': self.deepseek_provider.is_available(),
                 'searxng': self.searxng_provider.is_available(),
                 'keenable': self.keenable_provider.is_available(),
+                'specstream': self.specstream_provider.is_available(),
                 'content_extraction': ai_config.research_enable_content_extraction
             },
             'configuration': {
