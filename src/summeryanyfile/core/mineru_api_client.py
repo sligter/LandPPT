@@ -14,9 +14,11 @@ Auth: Bearer token (MINERU_API_KEY)
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import logging
 import os
 import re
+import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
