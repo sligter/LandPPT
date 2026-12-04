@@ -179,6 +179,7 @@
                                                     <option value="searxng">SearXNG</option>
                                                     <option value="both">两者都用</option>
                                                     <option value="keenable">Keenable</option>
+                                                    <option value="specstream">SpecStream</option>
                                                 </select>
                                             </div>
                                         </div>
@@ -290,6 +291,21 @@
                                             <div class="form-group">
                                                 <label for="system_keenable_timeout">Keenable 超时（秒）</label>
                                                 <input type="number" id="system_keenable_timeout" name="keenable_timeout"
+                                                    min="1" max="300" placeholder="20">
+                                            </div>
+                                            <div class="form-group">
+                                                <label for="system_specstream_api_key">SpecStream API Key</label>
+                                                <input type="password" id="system_specstream_api_key" name="specstream_api_key"
+                                                    placeholder="选择 SpecStream 时必填" autocomplete="off">
+                                            </div>
+                                            <div class="form-group">
+                                                <label for="system_specstream_max_results">SpecStream 最大结果数</label>
+                                                <input type="number" id="system_specstream_max_results"
+                                                    name="specstream_max_results" min="1" max="20" placeholder="10">
+                                            </div>
+                                            <div class="form-group">
+                                                <label for="system_specstream_timeout">SpecStream 超时（秒）</label>
+                                                <input type="number" id="system_specstream_timeout" name="specstream_timeout"
                                                     min="1" max="300" placeholder="20">
                                             </div>
                                             <div class="form-group">

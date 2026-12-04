@@ -197,6 +197,10 @@ class DatabaseConfigService:
             "keenable_max_results": {"type": "number", "category": "generation_params", "default": str(ai_config.keenable_max_results)},
             "keenable_timeout": {"type": "number", "category": "generation_params", "default": str(ai_config.keenable_timeout)},
 
+            "specstream_api_key": {"type": "password", "category": "generation_params"},
+            "specstream_max_results": {"type": "number", "category": "generation_params", "default": str(ai_config.specstream_max_results)},
+            "specstream_timeout": {"type": "number", "category": "generation_params", "default": str(ai_config.specstream_timeout)},
+
             # Research Configuration
             "research_provider": {"type": "select", "category": "generation_params", "default": ai_config.research_provider},
             "research_enable_content_extraction": {"type": "boolean", "category": "generation_params", "default": "true"},

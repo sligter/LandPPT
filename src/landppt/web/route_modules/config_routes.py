@@ -400,7 +400,7 @@ async def _update_config_category(
     user_scoped: Dict[str, Any] = dict(filtered_config)
 
     if category == "generation_params" and getattr(user, "is_admin", False):
-        for key in ("tavily_api_key", "deepseek_api_key"):
+        for key in ("tavily_api_key", "deepseek_api_key", "specstream_api_key"):
             if key in user_scoped:
                 system_scoped[key] = user_scoped.pop(key)
 

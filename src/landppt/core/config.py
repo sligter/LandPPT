@@ -120,8 +120,14 @@ class AIConfig(BaseSettings):
     keenable_max_results: int = Field(default=10, env="KEENABLE_MAX_RESULTS")
     keenable_timeout: int = Field(default=20, env="KEENABLE_TIMEOUT")
 
+    # SpecStream web search (opt-in via RESEARCH_PROVIDER=specstream; API key required)
+    specstream_api_key: Optional[str] = Field(default=None, env="SPECSTREAM_API_KEY")
+    specstream_base_url: str = Field(default="https://api.specstream.ai/v1", env="SPECSTREAM_BASE_URL")
+    specstream_max_results: int = Field(default=10, env="SPECSTREAM_MAX_RESULTS")
+    specstream_timeout: int = Field(default=20, env="SPECSTREAM_TIMEOUT")
+
     # Research Configuration
-    research_provider: str = Field(default="tavily", env="RESEARCH_PROVIDER")  # tavily, deepseek, searxng, both, keenable
+    research_provider: str = Field(default="tavily", env="RESEARCH_PROVIDER")  # tavily, deepseek, searxng, both, keenable, specstream
     research_enable_content_extraction: bool = Field(default=True, env="RESEARCH_ENABLE_CONTENT_EXTRACTION")
     research_max_content_length: int = Field(default=5000, env="RESEARCH_MAX_CONTENT_LENGTH")
     research_extraction_timeout: int = Field(default=30, env="RESEARCH_EXTRACTION_TIMEOUT")
@@ -569,6 +575,12 @@ def reload_ai_config():
     ai_config.keenable_api_key = os.environ.get('KEENABLE_API_KEY', ai_config.keenable_api_key)
     ai_config.keenable_max_results = int(os.environ.get('KEENABLE_MAX_RESULTS', str(ai_config.keenable_max_results)))
     ai_config.keenable_timeout = int(os.environ.get('KEENABLE_TIMEOUT', str(ai_config.keenable_timeout)))
+
+    # Update SpecStream configuration
+    ai_config.specstream_api_key = os.environ.get('SPECSTREAM_API_KEY', ai_config.specstream_api_key)
+    ai_config.specstream_base_url = os.environ.get('SPECSTREAM_BASE_URL', ai_config.specstream_base_url)
+    ai_config.specstream_max_results = int(os.environ.get('SPECSTREAM_MAX_RESULTS', str(ai_config.specstream_max_results)))
+    ai_config.specstream_timeout = int(os.environ.get('SPECSTREAM_TIMEOUT', str(ai_config.specstream_timeout)))
 
     # Update Research configuration
     ai_config.research_provider = os.environ.get('RESEARCH_PROVIDER', ai_config.research_provider)
