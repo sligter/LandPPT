@@ -262,20 +262,51 @@ jobs:
           IMAGE_TAG: git-${{ github.sha }}
           VALUES_FILE: helm/landppt/values-argocd.yaml
         run: |
+          set -euo pipefail
+          target_ref="refs/heads/$GITHUB_REF_NAME"
+          remote_head() {
+            git ls-remote --exit-code origin "$target_ref" | cut -f1
+          }
+          current_source="$(remote_head)"
+          if [[ "$current_source" != "$GITHUB_SHA" ]]; then
+            echo "Skipping Argo CD update for a superseded commit."
+            exit 0
+          fi
+
           repository_owner="${GITHUB_REPOSITORY_OWNER,,}"
           python scripts/update_argocd_images.py "$VALUES_FILE" \
             --repository "ghcr.io/${repository_owner}/landppt" \
             --renderer-repository "ghcr.io/${repository_owner}/landppt-pptx-renderer" \
             --tag "$IMAGE_TAG"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add "$VALUES_FILE"
           if git diff --cached --quiet; then
             echo "No image tag change to commit."
-          else
-            git commit -m "chore(deploy): update app and renderer to ${IMAGE_TAG} [skip ci]"
-            git push origin "HEAD:${GITHUB_REF_NAME}"
+            exit 0
           fi
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "chore(deploy): update app and renderer to ${IMAGE_TAG} [skip ci]"
+
+          for attempt in 1 2 3; do
+            if push_output="$(LC_ALL=C git push --porcelain origin "HEAD:$target_ref" 2>&1)"; then
+              printf '%s\n' "$push_output"
+              exit 0
+            fi
+            printf '%s\n' "$push_output" >&2
+            current_source="$(remote_head)"
+            if [[ "$current_source" != "$GITHUB_SHA" ]]; then
+              echo "The target branch moved; skipping the Argo CD writeback."
+              exit 0
+            fi
+
+            # GitHub can reject a ref update with just "failed" and no reason.
+            # Retry that response only; explicit rejections still fail the job.
+            if [[ "$attempt" == 3 ]] || ! grep -Eq '^!.*\[remote rejected\] \(failed\)$' <<< "$push_output"; then
+              exit 1
+            fi
+            echo "GitHub did not accept the Argo CD update; retrying ($attempt/2)."
+            sleep "$((attempt * 2))"
+          done
 
   # 安全扫描（可选但推荐）
   security-scan:

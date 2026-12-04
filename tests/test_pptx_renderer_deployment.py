@@ -4,6 +4,7 @@ import importlib.util
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -69,6 +70,98 @@ def test_deployment_tag_update_waits_for_both_images_and_excludes_prs():
     assert "scripts/update_argocd_images.py" in command
     assert "--renderer-repository" in command
     assert "git-${{ github.sha }}" == update["steps"][-1]["env"]["IMAGE_TAG"]
+
+
+@pytest.mark.parametrize(
+    ("scenario", "attempts", "exit_code"),
+    [("retry", 2, 0), ("persistent", 3, 1), ("denied", 1, 1), ("superseded", 1, 0)],
+)
+def test_argocd_writeback_retries_only_unexplained_rejections(
+    tmp_path, scenario, attempts, exit_code
+):
+    git_executable = shutil.which("git")
+    bash = shutil.which("bash")
+    if os.name == "nt" and git_executable:
+        git_bin = Path(git_executable).resolve().parent.parent / "bin"
+        bash = shutil.which("bash", path=str(git_bin))
+    if not bash or not git_executable:
+        pytest.skip("Bash and Git are needed to exercise the CI writeback")
+
+    def git(*args):
+        return subprocess.check_output(
+            [git_executable, *args], cwd=tmp_path, text=True
+        ).strip()
+
+    workflow = load(".github/workflows/docker-build.yml", github=True)
+    step = workflow["jobs"]["update-deployment"]["steps"][-1]
+    values_file = Path(step["env"]["VALUES_FILE"])
+    for path in (values_file, Path("scripts/update_argocd_images.py")):
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / path, tmp_path / path)
+
+    git("init", "-b", "master")
+    git("init", "--bare", "origin.git")
+    git("remote", "add", "origin", "origin.git")
+    git("add", "helm", "scripts")
+    git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "source")
+    git("push", "origin", "HEAD:refs/heads/master")
+    source = git("rev-parse", "HEAD")
+    newer = git(
+        "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit-tree",
+        "HEAD^{tree}", "-p", source, "-m", "new source",
+    )
+
+    # Inject the server responses at the push boundary; commits and refs are real.
+    inject = r"""
+git() {
+    if [[ "$1" == push ]]; then
+        echo push >> attempts
+        if [[ "$SCENARIO" == retry && $(wc -l < attempts) == 2 ]]; then
+            command git "$@"
+            return
+        fi
+        if [[ "$SCENARIO" == superseded ]]; then
+            command git push origin "$NEWER:refs/heads/master" || return
+        fi
+        reason=failed
+        if [[ "$SCENARIO" == denied ]]; then
+            reason='protected branch hook declined'
+        fi
+        printf '!\tHEAD:refs/heads/master\t[remote rejected] (%s)\n' "$reason"
+        return 1
+    fi
+    command git "$@"
+}
+sleep() { :; }
+"""
+    tag = f"git-{source}"
+    result = subprocess.run(
+        [bash, "-c", inject + step["run"]],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "PATH": os.pathsep.join((str(Path(sys.executable).parent), os.environ["PATH"])),
+            "GITHUB_REF_NAME": "master",
+            "GITHUB_SHA": source,
+            "GITHUB_REPOSITORY_OWNER": "test-owner",
+            "IMAGE_TAG": tag,
+            "VALUES_FILE": values_file.as_posix(),
+            "SCENARIO": scenario,
+            "NEWER": newer,
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == exit_code, result.stdout + result.stderr
+    assert (tmp_path / "attempts").read_text().splitlines() == ["push"] * attempts
+    remote_head = git("--git-dir=origin.git", "rev-parse", "refs/heads/master")
+    if scenario == "retry":
+        published = yaml.safe_load(
+            git("--git-dir=origin.git", "show", f"{remote_head}:{values_file.as_posix()}")
+        )
+        assert published["image"]["tag"] == published["pptxRenderer"]["image"]["tag"] == tag
+    else:
+        assert remote_head == (newer if scenario == "superseded" else source)
 
 
 def test_updater_changes_both_images_and_preserves_other_settings():
