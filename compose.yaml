@@ -149,7 +149,7 @@
       }
     },
     "landppt-web": {
-      "image": "ghcr.io/sligter/landppt@sha256:858bc6d614f85dc5d5bdf25f0d0afa9e6398cb97988a5e2eba878e52958561af",
+      "image": "ghcr.io/sligter/landppt@sha256:edafef6c58cc75454d92fe4c25b5db03fb4a64fd4276453c0ae3f59ef7d8adb7",
       "restart": "unless-stopped",
       "cpus": 2.0,
       "mem_limit": "4g",
@@ -247,7 +247,7 @@
       }
     },
     "landppt-web-2": {
-      "image": "ghcr.io/sligter/landppt@sha256:858bc6d614f85dc5d5bdf25f0d0afa9e6398cb97988a5e2eba878e52958561af",
+      "image": "ghcr.io/sligter/landppt@sha256:edafef6c58cc75454d92fe4c25b5db03fb4a64fd4276453c0ae3f59ef7d8adb7",
       "restart": "unless-stopped",
       "cpus": 2.0,
       "mem_limit": "4g",
@@ -345,7 +345,7 @@
       }
     },
     "landppt-worker": {
-      "image": "ghcr.io/sligter/landppt@sha256:858bc6d614f85dc5d5bdf25f0d0afa9e6398cb97988a5e2eba878e52958561af",
+      "image": "ghcr.io/sligter/landppt@sha256:edafef6c58cc75454d92fe4c25b5db03fb4a64fd4276453c0ae3f59ef7d8adb7",
       "restart": "unless-stopped",
       "cpus": 2.0,
       "mem_limit": "4g",
@@ -419,7 +419,7 @@
       }
     },
     "landppt-pptx-renderer": {
-      "image": "ghcr.io/sligter/landppt-pptx-renderer@sha256:f45041f4b14f253175034aed649f6e74f274f60e2a8a79814486f5e1e9fb0894",
+      "image": "ghcr.io/sligter/landppt-pptx-renderer@sha256:4c850df30c2f6d21a3d8f2bd8c02954ad750fa6584db1b721258197e355f1396",
       "restart": "unless-stopped",
       "cpus": 1.0,
       "mem_limit": "1g",
