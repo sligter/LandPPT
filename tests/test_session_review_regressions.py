@@ -314,7 +314,7 @@ async def test_outline_repair_provider_failure_fails_without_fallback(tmp_path):
     fallback_reads = []
 
     class StubProviderService:
-        async def _text_completion_for_role(self, role, prompt=None, temperature=None):
+        async def _text_completion_for_role(self, role, prompt=None, temperature=None, **kwargs):
             provider_calls.append(role)
             raise RuntimeError("MissingSessionID: x-opencode-session is required")
 

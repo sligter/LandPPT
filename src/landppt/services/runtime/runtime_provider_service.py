@@ -23,6 +23,7 @@ from ...api.models import (
 )
 from ...ai import get_ai_provider, get_role_provider, AIMessage, MessageRole
 from ...ai.base import TextContent, ImageContent
+from ...ai.streaming_completion import complete_with_stream_fallback
 from ...core.config import ai_config, app_config
 from .ai_execution import ExecutionContext
 from ..managed_provider_service import ManagedProviderError
@@ -140,6 +141,7 @@ class RuntimeProviderService:
 
     async def _text_completion_for_role(self, role: str, *, prompt: str, **kwargs):
         """调用指定角色的模型进行文本补全"""
+        stream_response = kwargs.pop("stream_response", False)
         from .ai_execution import get_current_ai_conversation_id
         kwargs.setdefault("conversation_id", get_current_ai_conversation_id())
         if kwargs.get("conversation_id") is None:
@@ -175,8 +177,13 @@ class RuntimeProviderService:
                 AIMessage(role=MessageRole.SYSTEM, content=system_prompt),
                 AIMessage(role=MessageRole.USER, content=prompt),
             ])
+            if stream_response:
+                return record_completion(await complete_with_stream_fallback(provider, messages, **kwargs))
             return record_completion(await provider.chat_completion(messages=messages, **kwargs))
         prompt = SystemPrompts.with_text_cache_prefix(prompt)
+        if stream_response:
+            messages = [AIMessage(role=MessageRole.USER, content=prompt)]
+            return record_completion(await complete_with_stream_fallback(provider, messages, **kwargs))
         return record_completion(await provider.text_completion(prompt=prompt, **kwargs))
 
     async def _stream_text_completion_for_role(self, role: str, *, prompt: str, **kwargs):
@@ -233,5 +240,5 @@ class RuntimeProviderService:
         if before_request is not None:
             await before_request(settings)
         if stream_response:
-            return await provider.collect_streamed_chat_completion(messages=messages, **kwargs)
+            return await complete_with_stream_fallback(provider, messages, **kwargs)
         return await provider.chat_completion(messages=messages, **kwargs)

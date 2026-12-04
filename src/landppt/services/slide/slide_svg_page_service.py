@@ -191,6 +191,7 @@ class SlideSvgPageService:
                     prompt=request_prompt,
                     system_prompt=svg_system_prompt,
                     temperature=temperature,
+                    stream_response=True,
                 )
             except Exception as exc:  # noqa: BLE001
                 record["error"] = f"model:{exc}"

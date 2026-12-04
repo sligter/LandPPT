@@ -316,6 +316,7 @@ async def ai_slide_edit(
             role,
             messages=messages,
             conversation_id=request.conversation_id,
+            stream_response=True,
         )
 
         ai_response = response.content

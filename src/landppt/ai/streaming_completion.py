@@ -1,6 +1,76 @@
 """Collect structured completions over streaming HTTP without accepting partial output."""
 
+import logging
+
 from .base import AIResponse
+
+logger = logging.getLogger(__name__)
+
+# 认证/权限/限流错误换成非流式也不会成功，重发只会浪费时间。
+_NO_FALLBACK_STATUS = {401, 403, 429}
+
+
+def _is_fallback_eligible(exc):
+    status = getattr(exc, "status_code", None)
+    if status is None:
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+    return status not in _NO_FALLBACK_STATUS
+
+
+def _has_native_stream(provider):
+    from .base import AIProvider
+
+    impl = getattr(type(provider), "stream_chat_completion", None)
+    return impl is not None and impl is not AIProvider.stream_chat_completion
+
+
+async def complete_with_stream_fallback(provider, messages, **kwargs):
+    """Prefer streaming for long outputs so idle-timeout gateways keep the connection.
+
+    Falls back to one non-streaming request only when the stream failed before
+    any data arrived (e.g. the gateway rejects SSE). Once data has arrived the
+    error is raised as-is, so callers' own retry logic handles mid-stream cuts.
+    """
+    if kwargs.get("tools"):
+        kwargs.pop("on_chunk", None)
+        kwargs.pop("on_first_packet", None)
+        return await provider.chat_completion(messages=messages, **kwargs)
+    # 没有真流式实现的 provider（基类默认实现内部就是 chat_completion），
+    # 失败后再回退只会重复同一个请求。
+    if not _has_native_stream(provider):
+        return await provider.collect_streamed_chat_completion(messages=messages, **kwargs)
+
+    user_on_chunk = kwargs.pop("on_chunk", None)
+    user_on_first_packet = kwargs.pop("on_first_packet", None)
+    received = False
+
+    def mark_first_packet():
+        nonlocal received
+        received = True
+        if user_on_first_packet is not None:
+            user_on_first_packet()
+
+    async def forward_chunk(text):
+        nonlocal received
+        received = True
+        if user_on_chunk is not None:
+            await user_on_chunk(text)
+
+    try:
+        return await provider.collect_streamed_chat_completion(
+            messages=messages,
+            on_chunk=forward_chunk,
+            on_first_packet=mark_first_packet,
+            **kwargs,
+        )
+    except Exception as exc:
+        if received or not _is_fallback_eligible(exc):
+            raise
+        logger.warning(
+            "Streaming completion failed before first packet (%s: %s); retrying without streaming",
+            type(exc).__name__, exc,
+        )
+        return await provider.chat_completion(messages=messages, **kwargs)
 
 
 async def collect_openai_completion(provider, messages, **kwargs):

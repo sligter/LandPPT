@@ -192,7 +192,7 @@ class CompositionPlanningService:
             for attempt in range(1, 3):
                 response = await asyncio.wait_for(
                     self.owner._text_completion_for_role(
-                        "creative", prompt=prompt, temperature=0.6
+                        "creative", prompt=prompt, temperature=0.6, stream_response=True
                     ),
                     timeout=resolve_timeout_seconds(ai_config.llm_timeout_seconds, 600),
                 )

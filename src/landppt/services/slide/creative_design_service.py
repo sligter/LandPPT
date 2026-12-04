@@ -676,7 +676,7 @@ class CreativeDesignService:
                 total_pages=total_pages,
                 first_slide_data=first_slide_data,
             )
-            response = await self._text_completion_for_role("creative", prompt=prompt, temperature=0.5)
+            response = await self._text_completion_for_role("creative", prompt=prompt, temperature=0.5, stream_response=True)
             result = self._strip_think_tags(response.content.strip())
             return result if result and len(result) >= 50 else default
         except Exception as exc:
@@ -797,7 +797,7 @@ class CreativeDesignService:
                 total_pages=total_pages,
                 global_constitution=global_constitution,
             )
-            response = await self._text_completion_for_role("creative", prompt=prompt, temperature=0.85)
+            response = await self._text_completion_for_role("creative", prompt=prompt, temperature=0.85, stream_response=True)
             raw = self._strip_think_tags(response.content.strip())
             guidance_entries = self._parse_page_creative_briefs(raw, all_slides, total_pages)
             if guidance_entries:
@@ -1090,6 +1090,7 @@ class CreativeDesignService:
                 "creative",
                 prompt=prompt,
                 temperature=1.0,
+                stream_response=True,
             )
             raw = self._strip_think_tags(response.content.strip())
 

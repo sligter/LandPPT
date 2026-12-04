@@ -222,7 +222,7 @@ class ProjectOutlineRepairService:
         """使用AI修复大纲JSON数据"""
         try:
             repair_prompt = self._build_repair_prompt(outline_data, validation_errors, confirmed_requirements)
-            response = await self._text_completion_for_role('outline', prompt=repair_prompt, temperature=0.7)
+            response = await self._text_completion_for_role('outline', prompt=repair_prompt, temperature=0.7, stream_response=True)
             repaired_outline = self._parse_outline_content(
                 response.content.strip(),
                 PPTProject(

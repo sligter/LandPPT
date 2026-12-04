@@ -118,7 +118,7 @@ class ProjectOutlinePageCountService:
             custom_style = confirmed_requirements.get('custom_style_prompt', '无')
             description = confirmed_requirements.get('description', '无')
             context = prompts_manager.get_outline_generation_context(topic=topic, target_audience=target_audience, page_count_instruction=page_count_instruction, ppt_style=ppt_style, custom_style=custom_style, description=description, page_count_mode=page_count_mode)
-            response = await self._text_completion_for_role('outline', prompt=context, system_prompt=system_prompt, temperature=ai_config.temperature)
+            response = await self._text_completion_for_role('outline', prompt=context, system_prompt=system_prompt, temperature=ai_config.temperature, stream_response=True)
             import json
             import re
             try:

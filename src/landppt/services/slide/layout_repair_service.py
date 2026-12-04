@@ -375,7 +375,8 @@ class LayoutRepairService:
                         repair_response = await self._text_completion_for_role(
                             "slide_generation",
                             prompt=repair_prompt,
-                            temperature=min(0.5, max(0.1, ai_config.temperature * 0.5))
+                            temperature=min(0.5, max(0.1, ai_config.temperature * 0.5)),
+                            stream_response=True,
                         )
                         if repair_response and getattr(repair_response, "content", None):
                             break

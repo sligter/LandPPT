@@ -74,7 +74,7 @@ class SlideHtmlRecoveryService:
                     attempt + 1, composition_in_prompt,
                     guidance_fingerprint(brief) if composition_in_prompt else "none",
                 )
-                response = await self._text_completion_for_role('slide_generation', prompt=retry_context, system_prompt=system_prompt, temperature=max(0.1, ai_config.temperature))
+                response = await self._text_completion_for_role('slide_generation', prompt=retry_context, system_prompt=system_prompt, temperature=max(0.1, ai_config.temperature), stream_response=True)
                 logger.info(
                     "Slide completion page=%s attempt=%s model=%s finish_reason=%s usage=%s",
                     page_number, attempt + 1, getattr(response, "model", None),

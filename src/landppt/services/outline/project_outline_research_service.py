@@ -227,7 +227,7 @@ class ProjectOutlineResearchService:
                 if researched_outline is not None:
                     return researched_outline
             prompt = self._create_outline_prompt(request, '', page_count_settings)
-            response = await self._text_completion_for_role('outline', prompt=prompt, temperature=ai_config.temperature)
+            response = await self._text_completion_for_role('outline', prompt=prompt, temperature=ai_config.temperature, stream_response=True)
             outline = self._parse_ai_outline(response.content, request)
             if page_count_settings:
                 outline.metadata['page_count_settings'] = page_count_settings
