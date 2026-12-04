@@ -8,6 +8,7 @@ import logging
 import re
 import hashlib
 import threading
+import time
 import uuid
 from importlib.metadata import PackageNotFoundError, version as package_version
 from urllib.parse import urlparse
@@ -588,7 +589,8 @@ class OpenAIProvider(AIProvider):
 
         config = self._merge_config(**kwargs)
         use_responses_api = self._should_use_responses_api(config) and not config.get("tools")
-        
+        started = time.monotonic()
+
         try:
             if use_responses_api:
                 responses_input = [self._convert_message_to_responses_input(msg) for msg in messages]
@@ -596,22 +598,32 @@ class OpenAIProvider(AIProvider):
 
             openai_messages = [self._convert_message_to_openai(msg) for msg in messages]
             return await self._chat_completion_via_chat_completions(config, openai_messages)
-            
+
         except Exception as e:
+            elapsed = time.monotonic() - started
+            # SDK 的 APIConnectionError 只给出 "Connection error."，真实原因在异常链上。
+            cause = e.__cause__ or e.__context__
             # 提供更详细的错误信息
             if self.config.get("managed_provider"):
                 from ..services.managed_provider_service import ManagedProviderError
-                logger.warning("Managed AI request failed (%s)", type(e).__name__)
+                logger.warning(
+                    "Managed AI request failed (%s, cause=%s, elapsed_seconds=%.2f)",
+                    type(e).__name__, type(cause).__name__ if cause else None, elapsed,
+                )
                 raise ManagedProviderError("AI 提供商调用失败，请检查密钥、模型和接口地址，或稍后重试") from None
             error_msg = str(e)
+            detail = (
+                f"cause={type(cause).__name__ if cause else None}: {cause!s} "
+                f"elapsed_seconds={elapsed:.2f} model={config.get('model') or self.model}"
+            )
             if "Expecting value" in error_msg:
-                logger.error(f"OpenAI API JSON parsing error: {error_msg}. This usually indicates the API returned malformed JSON.")
+                logger.error(f"OpenAI API JSON parsing error: {error_msg}. This usually indicates the API returned malformed JSON. {detail}")
             elif "timeout" in error_msg.lower():
-                logger.error(f"OpenAI API timeout error: {error_msg}")
+                logger.error(f"OpenAI API timeout error: {error_msg} {detail}")
             elif "rate limit" in error_msg.lower():
-                logger.error(f"OpenAI API rate limit error: {error_msg}")
+                logger.error(f"OpenAI API rate limit error: {error_msg} {detail}")
             else:
-                logger.error(f"OpenAI API error: {error_msg}")
+                logger.error(f"OpenAI API error: {error_msg} {detail}")
             raise
     
     async def text_completion(self, prompt: str, **kwargs) -> AIResponse:
