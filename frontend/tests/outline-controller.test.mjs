@@ -175,6 +175,17 @@ test('recovery is bounded and permission loss stops it immediately', async t => 
   }
 });
 
+test('recovery stops at once when the server marks the interrupted run failed', async t => {
+  let reads = 0;
+  const h = setup(t, {}, url => url.endsWith('/todo') ? json({ stages: [{ id: 'outline_generation', status: 'failed', result: { message: '连接中断，大纲生成已停止，请重新生成。' } }] })
+    : url.startsWith('/api/projects/') ? (reads++, json({})) : undefined, { recoveryTimeout: 100000 });
+  h.controller.mount(); const promise = h.controller.beginOutline();
+  await until(() => h.streams.length === 1); h.streams[0].close(); await promise;
+  assert.equal(reads, 1);
+  assert.equal(h.controller.snapshot().loading, false);
+  assert.match(h.controller.snapshot().error, /请重新生成/);
+});
+
 test('disposal aborts the stream and removes subscribers without recovery or late state changes', async t => {
   const h = setup(t); h.controller.mount(); const promise = h.controller.beginOutline();
   await until(() => h.streams.length === 1);
@@ -200,7 +211,7 @@ test('leaving while a regeneration POST is pending cannot open a late stream', a
 
 test('disposal cancels recovery delays and does not issue later polls', async t => {
   let reads = 0;
-  const h = setup(t, {}, url => url.startsWith('/api/projects/') ? (reads++, json({})) : undefined, { recoveryPoll: 1000 });
+  const h = setup(t, {}, url => url.startsWith('/api/projects/') && !url.endsWith('/todo') ? (reads++, json({})) : undefined, { recoveryPoll: 1000 });
   h.controller.mount(); const promise = h.controller.beginOutline();
   await until(() => h.streams.length === 1); h.streams[0].close();
   await until(() => reads === 1);

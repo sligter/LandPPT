@@ -83,3 +83,13 @@
   .editor-outline-overview .ant-drawer-body { padding: 16px; }
   .editor-outline-overview .ant-btn { min-height: 44px; }
 }
+/* Empty slide rail: ghost thumbnails hint where pages will land; no spinner since nothing may be running yet. */
+.landppt-editor .slides-container .slides-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 32px 16px; text-align: center; color: var(--lp-secondary); }
+.slides-empty-frames { display: flex; flex-direction: column; gap: 8px; width: min(160px, 70%); margin-bottom: 14px; }
+.slides-empty-frames span { aspect-ratio: 16 / 9; border: 1px dashed var(--lp-border-strong); border-radius: 6px; background: var(--lp-elevated); }
+.slides-empty-frames span:nth-child(2) { opacity: .6; }
+.slides-empty-frames span:nth-child(3) { opacity: .3; }
+.slides-empty-title { color: var(--lp-text); font-size: 14px; font-weight: 600; }
+.slides-empty-text { margin: 0; font-size: 12px; line-height: 1.6; }
+.slides-empty-refresh { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; padding: 4px 10px; border: 1px solid var(--lp-border); border-radius: 6px; background: transparent; color: var(--lp-secondary); font: inherit; font-size: 12px; cursor: pointer; }
+.slides-empty-refresh:hover { border-color: var(--lp-border-strong); color: var(--lp-text); }

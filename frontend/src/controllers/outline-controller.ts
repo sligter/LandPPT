@@ -2,7 +2,7 @@
 export type Outline = Record<string, any> & { slides: Record<string, any>[] };
 export type OutlineState = {
   visible: boolean; loading: boolean; error: string; outline: Outline | null;
-  canStart: boolean; language: string; phase: 'idle' | 'preparing' | 'streaming' | 'recovering'; statusText: string;
+  canStart: boolean; language: string; phase: 'idle' | 'preparing' | 'streaming' | 'recovering'; statusText: string; step: string;
 };
 export type OutlineStream = { run: number; text: string };
 export type OutlineOptions = {
@@ -63,7 +63,6 @@ export function createOutlineController(options: OutlineOptions, environment: En
   let stageTimer: ReturnType<typeof setTimeout> | undefined;
   let stageBackoff = clock.stageSync;
   let stream: OutlineStream = { run: 0, text: '' };
-  let hasStreamContent = false;
   const language = (outline: Outline | null) => {
     const candidates: unknown[] = [options.language, outline?.metadata?.language, outline?.language];
     return candidates.find((value): value is string => typeof value === 'string' && !!value.trim())?.trim() || 'zh';
@@ -73,7 +72,7 @@ export function createOutlineController(options: OutlineOptions, environment: En
   let state: OutlineState = {
     visible: !!lastOutline || options.confirmed && !options.unattended && !options.readOnly,
     loading: shouldResume(), error: '', outline: lastOutline, canStart: mayStart(),
-    language: language(lastOutline), phase: shouldResume() ? 'preparing' : 'idle', statusText: '',
+    language: language(lastOutline), phase: shouldResume() ? 'preparing' : 'idle', statusText: '', step: '',
   };
   if (state.visible && !lastOutline && !shouldResume()) {
     state.error = options.stageStatus === 'failed' ? '上次大纲生成失败，请重新生成大纲。' : '尚未生成大纲，请点击重新生成。';
@@ -95,10 +94,10 @@ export function createOutlineController(options: OutlineOptions, environment: En
     const job = { controller: new AbortController(), signature: outlineSignature(lastOutline) };
     run = job;
     if (!preserveStream) {
-      stream = { run: stream.run + 1, text: '' }; hasStreamContent = false;
+      stream = { run: stream.run + 1, text: '' };
       publishStream('');
     }
-    publish({ visible: true, loading: true, error: '', outline: null, canStart: false, phase, statusText: '' });
+    publish({ visible: true, loading: true, error: '', outline: null, canStart: false, phase, statusText: '', step: '' });
     return job;
   }
   function complete(job: Run, outline: unknown) {
@@ -130,28 +129,40 @@ export function createOutlineController(options: OutlineOptions, environment: En
     if (!validOutline(outline) || job.signature !== null && outlineSignature(outline) === job.signature) return null;
     return outline;
   }
+  async function stageFailure(job: Run): Promise<string> {
+    const { response, payload } = await readJson(`${api}/todo`, job.controller.signal);
+    if (!current(job)) throw aborted();
+    if (!response.ok) return '';
+    const stage = payload?.stages?.find((item: any) => item?.id === 'outline_generation');
+    if (stage?.status !== 'failed') return '';
+    return String(stage.result?.message || '连接中断，大纲生成已停止，请重新生成。');
+  }
   async function recover(job: Run) {
     if (!current(job)) return;
     publish({ phase: 'recovering', statusText: '连接已中断，正在检查后台结果，请勿重复生成。' });
     const started = Date.now();
     while (current(job) && Date.now() - started < clock.recoveryTimeout) {
+      let failure = '';
       try {
         const outline = await persisted(job);
         if (outline) { complete(job, outline); return; }
+        // The server cancels generation when the stream drops and marks the stage
+        // failed; stop waiting for a background result that will never arrive.
+        failure = await stageFailure(job);
       } catch (reason) {
         if (!current(job)) return;
         if (/项目不可访问/.test(message(reason))) throw reason;
       }
+      if (failure) throw new Error(failure);
       await delay(clock.recoveryPoll, job.controller.signal);
     }
     if (current(job)) throw new Error('流式连接中断，暂未获取到后台生成结果，请稍后刷新页面查看或重试。');
   }
   function status(step: string, text: string) {
-    publish({ statusText: text || '' });
-    if (!hasStreamContent) publishStream(`[${step || 'status'}] ${text || ''}\n`);
+    // Status lives in the progress header; the output pane only shows model text.
+    publish({ statusText: text || '', ...(step ? { step } : {}) });
   }
   function section(header: string) {
-    hasStreamContent = true;
     publishStream(`${stream.text.trimEnd()}${stream.text.trim() ? '\n\n' : ''}# ${header}\n\n`);
   }
   async function consume(job: Run, force: boolean) {
@@ -174,7 +185,6 @@ export function createOutlineController(options: OutlineOptions, environment: En
         if (data.status) status(data.status.step, data.status.message);
         if (data.content_reset) { content = ''; section(data.content_header || 'LLM 实时输出'); }
         if (data.content) {
-          if (!hasStreamContent) section('实时输出');
           content += data.content; publishStream(stream.text + data.content);
           if (++count % 80 === 0) await delay(0, job.controller.signal); // Hidden tabs must continue reading.
         }

@@ -256,8 +256,8 @@ def test_outline_regenerate_stream_error_retry_and_single_run_guard(ui_page):
         for path, payload in state["payloads"]
         if path.endswith("/regenerate-outline")
     ) == {"custom_requirements": "增加协作实例"}
-    expect(page.get_by_role("button", name="编辑 JSON", exact=True)).to_be_disabled()
-    expect(page.get_by_role("button", name="重新生成", exact=True)).to_be_disabled()
+    expect(page.get_by_role("button", name="编辑 JSON", exact=True)).not_to_be_visible()
+    expect(page.get_by_role("button", name="重新生成", exact=True)).not_to_be_visible()
     page.evaluate("sendOutline({content:'正在组织新的章节'})")
     expect(page.get_by_label("大纲实时输出", exact=True)).to_contain_text(
         "正在组织新的章节"

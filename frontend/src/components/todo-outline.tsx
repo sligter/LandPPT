@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, App, Button, Card, Empty, Form, Input, Modal, Select, Space, Spin, Tabs, Tag } from 'antd';
-import { DeleteOutlined, DownloadOutlined, EditOutlined, EyeOutlined, PlusOutlined, ReloadOutlined, RobotOutlined } from '@ant-design/icons';
+import { Alert, App, Button, Card, Empty, Form, Input, Modal, Select, Space, Tabs, Tag } from 'antd';
+import { CheckOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, EyeOutlined, PlusOutlined, ReloadOutlined, RobotOutlined } from '@ant-design/icons';
 import { request, type ApiData } from '../api';
 import { modalFocus } from './modal-focus';
 import { type OutlineController, type OutlineState } from '../controllers/outline-controller';
 import { createOutlineStreamView } from '../controllers/outline-stream-view';
 
+const GEN_STAGES = ['准备资料', '撰写大纲', '校验结构'];
+// Backend steps: file_process/research_* → init/generating → validating; cached results skip to the end.
+const genStage = (step: string) => !step || /^(file_process|research)/.test(step) ? 0 : /^(validating|cached)$/.test(step) ? 2 : 1;
 const text = (value: unknown) => typeof value === 'string' ? value : value == null ? '' : JSON.stringify(value);
 function parseOutline(value: string): ApiData {
   const outline = JSON.parse(value);
@@ -32,12 +35,21 @@ export function TodoOutline({ projectId, unattendedActive, readOnly, controller 
   useEffect(() => {
     return controller.subscribe(setState);
   }, [controller]);
+  const [hasText, setHasText] = useState(false), [elapsed, setElapsed] = useState(0);
   useEffect(() => {
     if (!streamNode.current || !jumpButton.current) return;
     const view = createOutlineStreamView(streamNode.current, jumpButton.current);
-    const unsubscribe = controller.subscribeStream(view.setStream);
+    const unsubscribe = controller.subscribeStream(value => { view.setStream(value); setHasText(!!value.text.trim()); });
     return () => { unsubscribe(); view.destroy(); };
   }, [controller]);
+  useEffect(() => {
+    if (!state.loading) return;
+    const start = Date.now(); setElapsed(0);
+    const timer = setInterval(() => setElapsed(Math.floor((Date.now() - start) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, [state.loading]);
+  const recovering = state.phase === 'recovering', stage = genStage(state.step);
+  const clock = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, '0')}`;
   function openEditor(kind: 'json' | number) {
     if (!outline) return;
     original.current = outline; setEditorError(''); setEdit(kind);
@@ -114,13 +126,21 @@ export function TodoOutline({ projectId, unattendedActive, readOnly, controller 
   const currentType = Form.useWatch('slide_type', slideForm);
   if (currentType && !typeOptions.some(([value]) => value === currentType)) typeOptions.push([currentType, currentType]);
   return <section className="todo-outline-ant" hidden={!state.visible} aria-label="PPT 大纲工作区">
-    <Card size="small" title="PPT 大纲" extra={<Space wrap><Button disabled={disabled} icon={<ReloadOutlined aria-hidden />} onClick={() => setRegenerateOpen(true)}>重新生成</Button><Button disabled={disabled || !outline} icon={<EditOutlined aria-hidden />} onClick={() => openEditor('json')}>编辑 JSON</Button><Button aria-label="导出大纲 JSON" disabled={!outline || state.loading} icon={<DownloadOutlined aria-hidden />} onClick={exportJson}>导出</Button></Space>}>
+    <Card size="small" title="PPT 大纲" extra={!state.loading && <Space wrap><Button disabled={disabled} icon={<ReloadOutlined aria-hidden />} onClick={() => setRegenerateOpen(true)}>重新生成</Button><Button disabled={disabled || !outline} icon={<EditOutlined aria-hidden />} onClick={() => openEditor('json')}>编辑 JSON</Button><Button aria-label="导出大纲 JSON" disabled={!outline || state.loading} icon={<DownloadOutlined aria-hidden />} onClick={exportJson}>导出</Button></Space>}>
       {state.error && <Alert showIcon type="error" title="大纲生成失败" description={state.error} className="page-error" />}
       {state.phase === 'recovering' && <Alert showIcon type="warning" title="连接暂时中断" description={state.statusText} className="page-error" />}
-      <div hidden={!state.loading} className="todo-outline-stream">
-        <div className="todo-outline-stream-heading"><Space><Spin size="small" /><strong>{state.phase === 'recovering' ? '正在获取后台结果' : '正在生成大纲'}</strong></Space><Button ref={jumpButton} data-outline-stream-jump-btn hidden>回到最新</Button></div>
-        {state.phase !== 'recovering' && <p className="subtle" role="status">{state.statusText || '实时显示生成结果，完成后可编辑与确认。'}</p>}
-        <div ref={streamNode} data-outline-stream-preview className="outline-stream-shell-content" aria-label="大纲实时输出" />
+      <div hidden={!state.loading} className="outline-gen" aria-busy={state.loading}>
+        <div className="outline-gen-head">
+          <span className="outline-gen-pulse" aria-hidden />
+          <div className="outline-gen-title"><strong>{recovering ? '正在获取后台结果' : '正在生成大纲'}</strong><span role="status">{recovering ? '请勿重复生成' : state.statusText || '正在准备…'}</span></div>
+          <span className="outline-gen-time" aria-label={`已用时 ${clock}`}>{clock}</span>
+        </div>
+        {!recovering && <ol className="outline-gen-steps" aria-label="生成进度">{GEN_STAGES.map((label, index) => <li key={label} className={index < stage ? 'is-done' : index === stage ? 'is-active' : undefined} aria-current={index === stage ? 'step' : undefined}><span className="outline-gen-step-mark">{index < stage ? <CheckOutlined aria-hidden /> : index + 1}</span>{label}</li>)}</ol>}
+        <div className="outline-gen-output" hidden={!hasText}>
+          <div className="outline-gen-output-bar"><span>模型输出</span><Button ref={jumpButton} size="small" type="text" data-outline-stream-jump-btn hidden>回到最新</Button></div>
+          <div ref={streamNode} data-outline-stream-preview className="outline-stream-shell-content" aria-label="大纲实时输出" />
+        </div>
+        {!hasText && <div className="outline-gen-skeleton" aria-hidden>{[72, 88, 64, 80, 56].map((width, index) => <span key={index} style={{ width: `${width}%` }} />)}</div>}
       </div>
       {outline && <><div className="todo-outline-summary"><h2>{text(outline.title) || '未命名大纲'}</h2><span className="subtle">{slides.length} 页 · {text(outline.metadata?.scenario) || '通用'} · {state.language || 'zh'}</span></div>
         <Tabs activeKey={tab} onChange={setTab} tabBarExtraContent={tab === 'outline' && <Button onClick={() => setDetailed(!detailed)}>{detailed ? '简洁视图' : '详细视图'}</Button>} items={[

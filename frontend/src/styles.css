@@ -760,7 +760,7 @@ h2 { margin: 0; font-size: 16px; font-weight: 600; }
 
 /* Task outline controls share Ant spacing; the stream node stays engine-owned. */
 .todo-outline-ant { margin-top: 16px; min-width: 0; }
-.todo-outline-ant[hidden], .todo-outline-stream[hidden] { display: none; }
+.todo-outline-ant[hidden] { display: none; }
 .todo-outline-ant > .ant-card > .ant-card-head { min-height: 48px; padding: 8px 16px; }
 .todo-outline-ant > .ant-card > .ant-card-head .ant-card-head-wrapper { gap: 12px; flex-wrap: wrap; }
 .todo-outline-ant > .ant-card > .ant-card-head .ant-card-extra { margin-left: auto; }
@@ -777,12 +777,36 @@ h2 { margin: 0; font-size: 16px; font-weight: 600; }
 .todo-outline-slide-meta .ant-tag { margin: 0; }
 .todo-outline-json { max-height: min(480px, 55dvh); overflow: auto; padding: 12px; margin: 0; background: var(--lp-elevated); border: 1px solid var(--lp-border); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.7 Consolas, monospace; }
 .todo-outline-next { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; border-top: 1px solid var(--lp-border); padding-top: 12px; }
-.todo-outline-stream-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.todo-outline-stream-heading [hidden] { display: none; }
-.todo-outline-stream > .subtle { margin: 8px 0; }
-.todo-outline-stream .outline-stream-shell-content { min-height: 120px; max-height: min(360px, 45dvh); overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; width: 100%; max-width: 100%; position: relative; contain: layout paint; padding: 12px; border: 1px solid var(--lp-border); border-radius: 6px; background: var(--lp-elevated); color: var(--lp-text); font: 12px/1.6 Consolas, Monaco, "Courier New", monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
-.todo-outline-stream .outline-stream-pretext-stage { position: relative; min-height: 100%; }
-.todo-outline-stream .outline-stream-pretext-line { position: absolute; left: 0; white-space: pre; font: inherit; line-height: inherit; letter-spacing: inherit; color: inherit; user-select: text; }
+/* Outline generation progress: one header row, a 3-step track, then the model output (or a quiet skeleton until text arrives). */
+.outline-gen { display: flex; flex-direction: column; gap: 14px; }
+.outline-gen[hidden], .outline-gen [hidden] { display: none; }
+.outline-gen-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.outline-gen-pulse { position: relative; flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: var(--lp-primary); }
+.outline-gen-pulse::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 1px solid var(--lp-primary); opacity: 0; animation: outline-gen-pulse 1.6s ease-out infinite; }
+.outline-gen-title { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.outline-gen-title strong { font-size: 14px; line-height: 1.4; }
+.outline-gen-title span { color: var(--lp-secondary); font-size: 12px; line-height: 1.5; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.outline-gen-time { flex: 0 0 auto; color: var(--lp-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+.outline-gen-steps { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 12px; color: var(--lp-secondary); }
+.outline-gen-steps li { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; white-space: nowrap; }
+.outline-gen-steps li + li::before { content: ""; width: clamp(16px, 4vw, 40px); height: 1px; margin-right: 2px; background: var(--lp-border); }
+.outline-gen-steps li.is-done + li::before { background: var(--lp-border-strong); }
+.outline-gen-step-mark { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--lp-border); font-size: 10px; font-variant-numeric: tabular-nums; }
+.outline-gen-steps li.is-active { color: var(--lp-text); font-weight: 500; }
+.outline-gen-steps li.is-active .outline-gen-step-mark { border-color: var(--lp-text); color: var(--lp-text); }
+.outline-gen-steps li.is-done { color: var(--lp-text); }
+.outline-gen-steps li.is-done .outline-gen-step-mark { border-color: var(--lp-border-strong); background: var(--lp-elevated); }
+.outline-gen-output { border: 1px solid var(--lp-border); border-radius: 8px; background: var(--lp-elevated); overflow: hidden; }
+.outline-gen-output-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--lp-border); color: var(--lp-secondary); font-size: 12px; }
+.outline-gen .outline-stream-shell-content { height: min(320px, 42dvh); overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; scrollbar-width: thin; width: 100%; max-width: 100%; position: relative; contain: layout paint; padding: 12px 14px; color: var(--lp-text); font: 12px/1.7 Consolas, Monaco, "Courier New", monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.outline-gen .outline-stream-pretext-stage { position: relative; min-height: 100%; }
+.outline-gen .outline-stream-pretext-line { position: absolute; left: 0; white-space: pre; font: inherit; line-height: inherit; letter-spacing: inherit; color: inherit; user-select: text; }
+.outline-gen-skeleton { display: flex; flex-direction: column; gap: 10px; padding: 16px 14px; border: 1px dashed var(--lp-border); border-radius: 8px; }
+.outline-gen-skeleton span { height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--lp-elevated) 0%, var(--lp-border) 50%, var(--lp-elevated) 100%) 0 0 / 200% 100%; animation: outline-gen-shimmer 1.8s ease-in-out infinite; }
+.outline-gen-skeleton span:first-child { height: 10px; width: 40% !important; }
+@keyframes outline-gen-pulse { 0% { transform: scale(.6); opacity: .7; } 100% { transform: scale(1.6); opacity: 0; } }
+@keyframes outline-gen-shimmer { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+@media (max-width: 600px) { .outline-gen-steps li + li::before { width: 12px; } .outline-gen-step-mark { display: none; } }
 .todo-outline-editor .ant-form-item { margin-bottom: 16px; }
 .todo-outline-dialog { top: 24px; padding-bottom: 0; }
 .todo-outline-dialog .ant-modal-container { display: flex; flex-direction: column; max-height: calc(100dvh - 48px); }

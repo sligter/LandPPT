@@ -4,6 +4,7 @@ Outline generation routes extracted from the outline router.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from contextlib import aclosing
@@ -15,10 +16,11 @@ from ...api.models import FileOutlineGenerationRequest, PPTGenerationRequest
 from ...services.template_package.outline_reference import with_package_reference
 from ...auth.middleware import get_current_user_required
 from ...database.models import User
-from ..responses import ClosingStreamingResponse
+from ..responses import ClosingStreamingResponse, with_sse_heartbeat
 from .outline_support import (
     _extract_saved_file_outline,
     _is_billable_provider,
+    _mark_outline_stream_interrupted,
     _resolve_outline_llm_call_count,
     _stream_outline_from_confirmed_sources_v2,
 )
@@ -31,6 +33,7 @@ from .support import (
 )
 
 router = APIRouter()
+OUTLINE_HEARTBEAT_SECONDS = 10
 
 
 class OutlineGenerationOptions(BaseModel):
@@ -137,7 +140,13 @@ async def stream_outline_generation(
                 else (_extract_saved_file_outline(project, confirmed_requirements) is not None)
             )
 
+            finished = False
             try:
+                # Persist "running" for every live run so a stale "failed" from an
+                # earlier attempt is not mistaken for this run's outcome.
+                await user_ppt_service.project_manager.update_stage_status(
+                    project_id, "outline_generation", "running", 0.0, user_id=user.id
+                )
                 chunk_source = user_ppt_service.generate_outline_streaming(
                     project_id,
                     force_regenerate=force_fresh_generation,
@@ -147,9 +156,6 @@ async def stream_outline_generation(
                 ):
                     await user_ppt_service.project_manager.update_project_status(
                         project_id, "in_progress", user_id=user.id
-                    )
-                    await user_ppt_service.project_manager.update_stage_status(
-                        project_id, "outline_generation", "running", 0.0, user_id=user.id
                     )
                     chunk_source = _stream_outline_from_confirmed_sources_v2(
                         project_id,
@@ -166,35 +172,41 @@ async def stream_outline_generation(
                         # Bill BEFORE yielding the completion event. Billing afterwards
                         # meant a client that disconnected right after receiving `done`
                         # closed the generator before the charge was applied.
-                        if not billed and _is_billable_provider(outline_provider_name):
-                            for line in str(chunk).splitlines():
-                                if not line.startswith("data: "):
-                                    continue
+                        for line in str(chunk).splitlines() if not finished else ():
+                            if not line.startswith("data: "):
+                                continue
+                            try:
+                                payload = json.loads(line[6:])
+                            except Exception:
+                                continue
+                            if not isinstance(payload, dict) or payload.get("done") is not True:
+                                continue
+                            finished = True
+                            if not billed and _is_billable_provider(outline_provider_name):
+                                billed = True
+                                llm_call_count = payload.get("llm_call_count", 1)
                                 try:
-                                    import json
-                                    payload = json.loads(line[6:])
+                                    llm_call_count = max(0, int(llm_call_count))
                                 except Exception:
-                                    continue
-                                if payload.get("done") is True:
-                                    billed = True
-                                    llm_call_count = payload.get("llm_call_count", 1)
-                                    try:
-                                        llm_call_count = max(0, int(llm_call_count))
-                                    except Exception:
-                                        llm_call_count = 1
+                                    llm_call_count = 1
 
-                                    if llm_call_count > 0:
-                                        await consume_credits_for_operation(
-                                            user.id,
-                                            "outline_generation",
-                                            llm_call_count,
-                                            description=f"大纲生成(流式): {project.topic}",
-                                            reference_id=project_id,
-                                            provider_name=outline_provider_name,
-                                        )
+                                if llm_call_count > 0:
+                                    await consume_credits_for_operation(
+                                        user.id,
+                                        "outline_generation",
+                                        llm_call_count,
+                                        description=f"大纲生成(流式): {project.topic}",
+                                        reference_id=project_id,
+                                        provider_name=outline_provider_name,
+                                    )
                         yield chunk
+            except (asyncio.CancelledError, GeneratorExit):
+                # Client went away: closing the source cancelled the generation
+                # tasks, so flag the run as retryable instead of leaving it running.
+                if not finished:
+                    await _mark_outline_stream_interrupted(project_id, user.id)
+                raise
             except Exception as e:
-                import json
                 # Record the failure: leaving the stage "running" made the todo board
                 # spin forever with no error and no retry affordance.
                 try:
@@ -209,8 +221,10 @@ async def stream_outline_generation(
                 error_response = {'error': str(e)}
                 yield f"data: {json.dumps(error_response)}\n\n"
 
+        # Independent heartbeat: attachment outlines can sit silent for minutes
+        # while the model thinks, and in-band pings only fire between model events.
         return ClosingStreamingResponse(
-            generate(),
+            with_sse_heartbeat(generate(), interval_seconds=OUTLINE_HEARTBEAT_SECONDS),
             media_type="text/event-stream",
             headers={
                 "Cache-Control": "no-cache, no-transform",

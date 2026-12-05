@@ -168,7 +168,7 @@ export function EditorDocumentSidebar({ projectId, pages, current, selected, dia
     ]} /></div>
     <EditorOutlineNavigation pages={pages} current={current} visible={panel === 'contents'} disabled={[...drafts.current.values()].some(item => item.saving)} batchDisabled={dirtyCount > 0} onSelect={index => { onNavigate?.(); bridge.call('selectSlide', index); }} onBatchEdit={openBatch} />
     <EditorOutlineBatch open={batchOpen} projectId={projectId} pages={batchPages} origin={batchOrigin.current} onClose={() => setBatchOpen(false)} onSaved={items => { items.forEach(item => { drafts.current.delete(key('outline', item.key)); bridge.applyDocument(item.key, item.document); }); changed(); }} />
-    {panel === 'slides' ? <div className="editor-document-selection">Ctrl+点击多选 · 已选 {selected} 页{dirtyCount > 0 && <Tag>{dirtyCount} 份草稿</Tag>}</div> : panel === 'contents' ? null : <>
+    {panel === 'slides' ? pages.length > 0 && <div className="editor-document-selection">Ctrl+点击多选 · 已选 {selected} 页{dirtyCount > 0 && <Tag>{dirtyCount} 份草稿</Tag>}</div> : panel === 'contents' ? null : <>
       <div className="editor-document-nav">
         <Button aria-label="上一页" icon={<ArrowLeftOutlined aria-hidden />} disabled={current <= 0 || !!draft?.saving} onClick={() => bridge.call('selectSlide', current - 1)} />
         <Select aria-label="选择文稿页面" value={page ? current : undefined} disabled={!page || !!draft?.saving} showSearch optionFilterProp="label" options={pages.map((item, index) => ({ value: index, label: `${index + 1}. ${item.title || '未命名'}` }))} onChange={index => bridge.call('selectSlide', index)} />

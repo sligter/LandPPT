@@ -846,6 +846,36 @@ async def _stream_outline_from_confirmed_sources_v2(
                 task.cancel()
 
 
+OUTLINE_INTERRUPTED_MESSAGE = "连接中断，大纲生成已停止，请重新生成。"
+
+
+async def _mark_outline_stream_interrupted(project_id: str, user_id: int) -> None:
+    """Make a disconnected run retryable.
+
+    Closing the stream cancels the generation tasks, so no background result will
+    arrive; leaving the stage "running" made the client wait for one indefinitely.
+    A stage that already completed (outline persisted just before the final
+    frames) is left untouched.
+    """
+    try:
+        manager = DatabaseProjectManager()
+        project = await manager.get_project(project_id, user_id=user_id)
+        stages = project.todo_board.stages if project and project.todo_board else []
+        stage = next((item for item in stages if item.id == "outline_generation"), None)
+        if stage is None or stage.status == "completed":
+            return
+        await manager.update_stage_status(
+            project_id,
+            "outline_generation",
+            "failed",
+            None,
+            {"message": OUTLINE_INTERRUPTED_MESSAGE, "failed_at": time.time(), "retryable": True},
+            user_id=user_id,
+        )
+    except Exception as error:
+        logger.warning("Could not mark interrupted outline stream for %s: %s", project_id, error)
+
+
 def _normalize_content_source_urls(content_urls: Optional[str], max_urls: int = 50) -> List[str]:
     """Parse and normalize URL input from textarea/comma-separated content."""
     if not content_urls:

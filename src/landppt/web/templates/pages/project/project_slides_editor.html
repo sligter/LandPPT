@@ -71,20 +71,12 @@
                     </div>
                     {% endfor %}
                     {% else %}
-                    <div class="text-center p-4" style="color: #7f8c8d;" id="noSlidesMessage">
-                        <div style="font-size: 48px; margin-bottom: 15px;">
-                            <i class="fas fa-magic"></i>
-                        </div>
-                        <h5 style="margin-bottom: 10px;">PPT正在生成中...</h5>
-                        <p style="margin-bottom: 15px; font-size: 14px;">
-                            幻灯片生成完成后，您可以在这里进行编辑和管理
-                        </p>
-                        <div class="spinner-border text-primary" role="status" style="margin-bottom: 15px;">
-                            <span class="visually-hidden">Loading...</span>
-                        </div>
-                        <br>
-                        <button class="btn btn-primary btn-sm" onclick="checkForUpdates()">
-                            <i class="fas fa-refresh"></i> 刷新页面
+                    <div class="slides-empty" id="noSlidesMessage" role="status">
+                        <div class="slides-empty-frames" aria-hidden="true"><span></span><span></span><span></span></div>
+                        <strong class="slides-empty-title">暂无幻灯片</strong>
+                        <p class="slides-empty-text">PPT 生成后，页面会依次出现在这里</p>
+                        <button type="button" class="slides-empty-refresh" onclick="checkForUpdates()">
+                            <i class="fas fa-rotate-right" aria-hidden="true"></i> 检查更新
                         </button>
                     </div>
                     {% endif %}
@@ -601,7 +593,7 @@
     <script defer src="/static/js/pages/project/slides_editor/projectSlidesEditor.slideGeneration.js?v=20260408-quick-reset-v2"></script>
     <script defer src="/static/js/pages/project/slides_editor/projectSlidesEditor.changeTemplate.js?v=20260408-free-template-list-v2"></script>
     <script defer src="/static/js/pages/project/slides_editor/projectSlidesEditor.slideshow.js?v=20260402-split"></script>
-    <script defer src="/static/js/pages/project/slides_editor/projectSlidesEditor.slideCrud.js?v=20261023-title-text"></script>
+    <script defer src="/static/js/pages/project/slides_editor/projectSlidesEditor.slideCrud.js?v=20261205-empty-rail"></script>
     <script defer src="/static/js/pages/project/slides_editor/projectSlidesEditor.imageSelection.js?v=20260402-split"></script>
 
     <!-- CodeMirror JavaScript -->
