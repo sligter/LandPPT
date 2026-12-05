@@ -23,13 +23,17 @@ def test_disconnect_uses_real_recovery_banner_and_one_generation(ui_page, width)
     held = []
     page.route("**/api/projects/ui-todo", lambda route: held.append(route))
     page.evaluate("outlineStreams[0].close()")
-    recovery = page.get_by_role("alert").filter(has_text="连接暂时中断")
+    workspace = page.get_by_role("region", name="PPT 大纲工作区", exact=True)
+    recovery = workspace.get_by_role("alert").filter(has_text="连接暂时中断")
+    regenerate = workspace.get_by_role("button", name="重新生成", exact=True)
     expect(recovery).to_be_visible()
-    expect(page.get_by_role("button", name="重新生成", exact=True)).to_be_disabled()
+    expect(workspace.get_by_role("status")).to_have_text("请勿重复生成")
+    expect(regenerate).not_to_be_visible()
     assert len(held) == 1
     held[0].fulfill(json={"outline": OUTLINE})
     expect(recovery).not_to_be_visible()
     expect(page.locator(".todo-outline-summary")).to_contain_text(OUTLINE["title"])
+    expect(regenerate).to_be_enabled()
     expect(page.get_by_role("button", name="开始生成 PPT", exact=True)).to_be_enabled()
     assert page.evaluate("outlineStreams.length") == 1
     assert state["writes"] == [("/projects/ui-todo/confirm-requirements", "POST")]

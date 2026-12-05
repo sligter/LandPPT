@@ -377,13 +377,16 @@ def test_empty_editor_document_tabs_are_safe(ui_page):
     page, load = ui_page
     state = document_setup(page, load, empty=True)
     panel(page, "大纲")
-    expect(page.get_by_text("暂无幻灯片", exact=True).last).to_be_visible()
+    outline = page.get_by_role("region", name="当前页大纲", exact=True)
+    expect(outline.get_by_text("暂无幻灯片", exact=True)).to_be_visible()
     expect(
         page.locator(".editor-document-footer").get_by_role(
             "button", name="保存大纲", exact=True
         )
     ).to_be_disabled()
     panel(page, "讲稿")
+    speech = page.get_by_role("region", name="当前页讲稿", exact=True)
+    expect(speech.get_by_text("暂无幻灯片", exact=True)).to_be_visible()
     expect(
         page.locator(".editor-document-footer").get_by_role(
             "button", name="保存讲稿", exact=True
