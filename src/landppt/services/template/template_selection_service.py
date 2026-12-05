@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from anyio import CancelScope
 
+from ..prompts.editorial_design import design_rules_for
 from ..prompts.template_prompts import TemplatePrompts
 from ..prompts.prompt_utils import should_include_page_numbers
 from ..video_explainer import is_video_explainer
@@ -61,6 +62,7 @@ class TemplateSelectionService:
         return TemplatePrompts.build_template_generation_prompt(
             user_prompt,
             include_page_numbers=should_include_page_numbers(enriched),
+            design_rules=design_rules_for(enriched),
         )
 
     @staticmethod

@@ -5,7 +5,7 @@ import copy
 import pytest
 
 from landppt.services.prompts import design_prompts as prompts_module
-from landppt.services.prompts.editorial_design import EDITORIAL_DESIGN_RULES
+from landppt.services.prompts.editorial_design import CREATIVE_DESIGN_PRINCIPLES, EDITORIAL_DESIGN_RULES
 
 
 @pytest.fixture(params=["single", "template"])
@@ -52,9 +52,10 @@ def test_one_authoritative_design_system_and_intact_inputs(build_prompt):
     assert slide == original
     assert prompt.count("**整套设计系统**") == 1
     assert prompt.count("**固定画布系统**") == 1
-    assert prompt.count(EDITORIAL_DESIGN_RULES) == 1
-    assert prompt.index(EDITORIAL_DESIGN_RULES) < prompt.index("为第 2 / 5 页")
-    assert "在编辑式设计规范内落实用户的明确要求" in prompt
+    assert prompt.count(CREATIVE_DESIGN_PRINCIPLES) == 1
+    assert EDITORIAL_DESIGN_RULES not in prompt
+    assert prompt.index(CREATIVE_DESIGN_PRINCIPLES) < prompt.index("为第 2 / 5 页")
+    assert "用户的明确要求优先" in prompt
     assert len(prompt) < 2200
 
 
@@ -66,7 +67,7 @@ def test_legacy_genes_are_used_when_design_system_missing(build_prompt, system):
 
 def test_no_guidance_or_template_still_produces_complete_prompt(build_prompt):
     prompt = build_prompt(global_constitution="", style_genes="", template_html="", current_page_brief="")
-    assert "无模板时建立简洁一致的视觉规范" in prompt
+    assert "无模板时根据主题建立有辨识度且一致的视觉规范" in prompt
     assert "1280×720" in prompt
     assert "<!DOCTYPE html>" in prompt
     assert "收入 42 万元（未审计）" in prompt
@@ -86,7 +87,7 @@ def test_page_number_opt_out_keeps_layout_and_content_constraints(build_prompt):
     assert "1280×720" in prompt
     assert "先确定主体的列宽" in prompt
     assert "<!DOCTYPE html>" in prompt
-    assert prompt.count(EDITORIAL_DESIGN_RULES) == 1
+    assert prompt.count(CREATIVE_DESIGN_PRINCIPLES) == 1
 
 
 def test_single_entry_preserves_custom_requirements(monkeypatch):
@@ -96,3 +97,36 @@ def test_single_entry_preserves_custom_requirements(monkeypatch):
         2, 5, "", "")
     assert "CUSTOM_STYLE" in prompt
     assert "REQUIREMENT" in prompt
+
+
+@pytest.mark.parametrize("entry", ["single", "template"])
+def test_editorial_rules_apply_only_when_user_picks_editorial_style(monkeypatch, entry):
+    monkeypatch.setattr(prompts_module, "_is_image_service_enabled", lambda: False)
+    args = dict(slide_data={"title": "报告"}, page_number=2, total_pages=5, context_info="", style_genes="")
+    if entry == "single":
+        prompt = prompts_module.DesignPrompts.get_single_slide_html_prompt(
+            **args, confirmed_requirements={"ppt_style": "editorial"})
+    else:
+        prompt = prompts_module.DesignPrompts.get_creative_template_context_prompt(
+            **args, template_html="", slide_title="报告", slide_type="content", project_style="editorial")
+    assert prompt.count(EDITORIAL_DESIGN_RULES) == 1
+    assert CREATIVE_DESIGN_PRINCIPLES not in prompt
+    assert "风格偏好：编辑极简" in prompt
+
+
+def test_design_system_spec_carries_template_signature_motif():
+    prompt = prompts_module.DesignPrompts.get_global_visual_constitution_prompt({}, "<main/>", 5)
+    assert "- signature：" in prompt
+
+
+@pytest.mark.parametrize("style, expected", [("editorial", EDITORIAL_DESIGN_RULES), ("general", CREATIVE_DESIGN_PRINCIPLES)])
+def test_free_template_prompt_follows_project_style(style, expected):
+    from types import SimpleNamespace
+
+    from landppt.services.template.template_selection_service import TemplateSelectionService
+
+    project = SimpleNamespace(topic="极地科考", requirements="", description="")
+    outline = {"title": "极地科考", "slides": [{"title": "路线", "content_points": ["冻土区"]}]}
+    prompt = TemplateSelectionService._build_free_template_prompt(None, project, outline, {"ppt_style": style})
+    assert prompt.count(expected) == 1
+    assert "视觉系统设计师" in prompt

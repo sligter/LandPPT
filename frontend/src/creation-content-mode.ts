@@ -4,6 +4,7 @@ export const videoExplainer = 'video_explainer';
 export const pptStyleOptions = [
   { value: 'general', label: '通用场景' },
   { value: 'keynote', label: '发布会' },
+  { value: 'editorial', label: '编辑极简' },
   { value: videoExplainer, label: '技术图解视频' },
   { value: 'custom', label: '自定义风格' },
 ];

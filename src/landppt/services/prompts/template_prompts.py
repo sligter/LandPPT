@@ -8,7 +8,7 @@
 
 from typing import Any, Dict, List
 
-from .editorial_design import EDITORIAL_DESIGN_RULES
+from .editorial_design import CREATIVE_DESIGN_PRINCIPLES, design_rules_for, style_label
 from .system_prompts import SystemPrompts
 from .prompt_utils import apply_page_number_prompt_filter
 
@@ -30,7 +30,7 @@ class TemplatePrompts:
             "受众": requirements.get("target_audience") or requirements.get("custom_audience"),
             "项目说明": requirements.get("description"),
             "用户补充要求": requirements.get("requirements"),
-            "风格偏好": style if style not in ("general", "custom") else None,
+            "风格偏好": style_label(style) if style not in ("general", "custom") else None,
             "画面设计要求": requirements.get("custom_style_prompt"),
         }
         context = "\n".join(f"{label}：{value}" for label, value in project_context.items() if value)
@@ -44,9 +44,9 @@ class TemplatePrompts:
 内容摘录：
 {content_samples}
 
-{EDITORIAL_DESIGN_RULES}
+{design_rules_for(requirements)}
 
-在上述规范内落实用户指定的风格和版式。其余设计从这期内容中推导：选出最能说明主题的对象、证据或关系，构思与之呼应的视觉表达，并把它写入母版的 HTML 结构和 CSS。
+用户指定的风格和版式优先，再运用上述原则。其余设计从这期内容中推导：选出最能说明主题的对象、证据或关系，构思与之呼应的视觉表达，并把它写入母版的 HTML 结构和 CSS。
 按主题决定标题锚点、主视觉与版面分区的关系，以及配色、字体层级、背景和留白。主题差异应体现在母版的版面结构和阅读路径上，避免只换颜色和纹理或默认使用顶部标题加下方图解区。
 保留能代表本期的跨页视觉元素，并让内容容器支持证据、引语、图解和其他表述按需变化。装饰应有内容依据，且不能占用正文空间。
 
@@ -155,7 +155,7 @@ class TemplatePrompts:
             f"主题：{topic}" if topic else "",
             f"场景：{scenario}" if scenario else "",
             f"受众：{target_audience}" if target_audience else "",
-            f"风格偏好：{ppt_style}" if ppt_style else "",
+            f"风格偏好：{style_label(ppt_style)}" if ppt_style else "",
             f"自定义风格补充：{custom_style_prompt}" if custom_style_prompt else "",
             f"项目说明：{description}" if description else "",
             f"内容重点：{focus_content}" if focus_content else "",
@@ -166,7 +166,7 @@ class TemplatePrompts:
         prompt_parts.append(
             TemplatePrompts.get_template_atmosphere_prompt_text(
                 topic=topic, scenario=scenario,
-                target_audience=target_audience, ppt_style=ppt_style,
+                target_audience=target_audience, ppt_style=style_label(ppt_style),
             )
         )
 
@@ -209,11 +209,11 @@ class TemplatePrompts:
     @staticmethod
     def _get_role_framing() -> str:
         """附带创意方法论的角色定义。"""
-        return """你是一位演示文稿设计师，擅长用编辑式排版呈现主题和信息关系。
+        return """你是一位视觉系统设计师，为每个主题建造它专属的视觉世界，而不是给内容套一层通用商务皮肤。
 
 你的设计方法论：
 1. 先感受——这个主题让人联想到什么材质、光线、空间气质？
-2. 再提炼——确定可编码为 CSS 的配色、字体层级、基线网格和留白节奏。
+2. 再提炼——从联想中提取可编码为 CSS 的设计语汇：色彩逻辑、字体性格、标志性几何语言、空间节奏。
 3. 然后构建——将语汇编织成一套母版系统：稳定的锚点让人安心，灵活的主舞台让内容呼吸。
 4. 最后检验——这套系统能否让 10+ 页内容各不相同却一眼同源？
 
@@ -287,15 +287,16 @@ class TemplatePrompts:
 
     @staticmethod
     def get_template_generation_creative_prompt_text() -> str:
-        """描述单页母版需要支持的版式变化。"""
+        """母版创意愿景：标志性母题 + 可复用系统。"""
         return """
 **创意愿景——单页母版**
 - 在一个 HTML 文件中只输出一个通用页面模板，形成可复用的视觉语言系统。
 - 模板需要兼容封面、目录、过渡、内容、标题、结尾等不同实际页面的内容替换，但不要分别生成页面类型变体。
-- 从主题内涵中提取视觉隐喻，用配色、对齐和空间节奏表达信息关系。
-- 用字号对比、对齐和留白建立标题的辨识度。
+- 从主题内涵中提取视觉隐喻，让配色、几何语言和空间节奏都有「为什么是这样」的理由。
+- 标题区是整套系统的签名：用字重、尺度、排版手法和母题元素赋予它辨识度。
+- 背景、分隔和留白也是表达的一部分：可以用与主题相关的纹理、光影、几何或图形层营造氛围，但不能遮挡正文。
 - 用稳定的标题锚点、主舞台和编号锚点承载不同内容密度，让单个模板在多页复用时仍有空间弹性。
-- 克制胜于堆叠：一个精准的视觉隐喻胜过三个并列的装饰效果。
+- 聚焦胜于堆叠：一个贯穿全套、充分展开的视觉母题，胜过多个互不相干的装饰效果。
 """.strip()
 
     @staticmethod
@@ -304,8 +305,8 @@ class TemplatePrompts:
         return """
 **创作过程**
 1. 感知 — 阅读项目信息和大纲全貌，感受这个主题的情绪重心、节奏和内在张力。
-2. 提炼视觉主张 — 确定最能传达主题的对象、证据或关系。
-3. 建立设计规范 — 确定配色、字体层级、基线网格和留白节奏。
+2. 提炼视觉主张 — 用一句话定义这套母版的灵魂（例如：「用数据流的透明层叠感传递 AI 的理性与可能性」）。
+3. 建立设计语汇 — 从视觉主张推导出核心色彩逻辑、字体性格组合、标志性几何语言和空间节奏。
 4. 构建系统骨架 — 定义标题锚点、主舞台、编号锚点三类职责层，让单个模板可承载不同页面内容。
 5. 设计通用构图 — 平衡标题表达、正文承载和页码安全区，避免只能服务某一种页面类型。
 6. 编码落地 — 将以上决策转化为一个完整 HTML/CSS 模板，共享 `:root` 变量和 `<style>` 样式。
@@ -350,6 +351,7 @@ class TemplatePrompts:
         user_prompt: str,
         mode_instruction: str = "",
         include_page_numbers: bool = True,
+        design_rules: str = CREATIVE_DESIGN_PRINCIPLES,
     ) -> str:
         """组装完整母版生成提示词——创意优先，技术护栏在后。"""
         mode_section = f"{mode_instruction.strip()}\n\n" if mode_instruction else ""
@@ -359,9 +361,9 @@ class TemplatePrompts:
 {mode_section}用户需求：
 {user_prompt}
 
-{EDITORIAL_DESIGN_RULES}
+{design_rules}
 
-在上述规范内落实用户需求并提取参考素材中可复用的风格。
+用户需求优先；在此基础上运用上述原则，并提取参考素材中可复用的风格。
 
 {TemplatePrompts.get_template_generation_creative_prompt_text()}
 

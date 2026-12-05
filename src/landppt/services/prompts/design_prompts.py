@@ -7,7 +7,7 @@ from typing import Dict, Any
 import json
 import logging
 
-from .editorial_design import EDITORIAL_DESIGN_RULES
+from .editorial_design import design_rules_for, style_label
 from .system_prompts import SystemPrompts
 from .prompt_utils import apply_page_number_prompt_filter
 from ..prompt_asset_service import strip_base64_image_payloads_for_prompt
@@ -72,7 +72,7 @@ class DesignPrompts:
 **内容与设计质量**
 - 明确本页最值得记住的信息，围绕它安排视觉焦点和阅读顺序；按已有的流程、对比、主从等关系组织内容，不按要点数量机械套卡片。
 - 保留原始事实和必要说明；图表、因果和对比关系必须有材料依据，不能把缺失信息补成事实。
-- 同级元素保持标记一致，流程表达方向，指标保留单位和口径；装饰服务于信息层级。
+- 同级元素保持标记一致，流程表达方向，指标保留单位和口径；装饰延续整套视觉母题，不干扰信息层级。
 """.strip()
 
     # -- 模板理解方向 --
@@ -80,7 +80,7 @@ class DesignPrompts:
     def _build_template_guidance_context() -> str:
         return """
 **模板理解方向**
-从模板沿用符合编辑式设计规范的配色、字体和稳定锚点；主体布局由本页内容决定，不照搬示例的内容密度、分栏或容器样式。
+从模板沿用配色、字体、标志性视觉母题和稳定锚点；主体布局由本页内容决定，不照搬示例的内容密度、分栏或容器样式。
 """.strip()
 
     @staticmethod
@@ -123,13 +123,14 @@ class DesignPrompts:
             "提取本项目母版特有的标题关系、边界和可复用视觉元素，标出底部字幕安全区；主视觉位置由每页内容决定。"
             if video_mode else "普通内容页标题区的位置和预留空间；首尾页、目录页的例外。"
         )
-        return f"""只输出以下五项，每项 1–2 行，总计不超过 500 字：
+        return f"""只输出以下六项，每项 1–2 行，总计不超过 600 字：
 - palette：背景、正文、弱化文字、强调色，写出 CSS 色值及用途。
 - typography：实际可用的字体栈；标题、正文、辅助文字的字号和行高，用 px/倍数表达。
   面向投影阅读选择字号，不机械照搬模板小字；默认正文 22–28px、辅助文字至少 14px。
 - spacing：画布安全边距、常用间距，给出 px 值。
 - anchors：{anchors}
 - components：边框、圆角、材质等可复用特征，简短列出。
+- signature：标志性视觉母题（形状、纹理、光影、线条或排版手法），以及它在标题、背景、分隔和数据呈现中的用法；模板未体现时根据主题提出一个。
 页码启用时，在 anchors 中补充页码位置；首页和尾页不显示页码。
 从模板提取稳定值；未提供模板或未定义的值由你选择，并标记为默认值。未加载的字体使用系统字体栈。
 只负责整套视觉规范，不指定单页分栏、卡片数量、模块高度或填充率，不复述布局原则。"""
@@ -147,7 +148,7 @@ class DesignPrompts:
             '使用场景': confirmed_requirements.get('scenario'),
             '目标受众': (confirmed_requirements.get('target_audience')
                          or confirmed_requirements.get('custom_audience')),
-            '风格偏好': confirmed_requirements.get('ppt_style'),
+            '风格偏好': style_label(confirmed_requirements.get('ppt_style')),
             '自定义风格补充': confirmed_requirements.get('custom_style_prompt'),
         }
         lines = [f"- {k}：{v}" for k, v in field_map.items() if v]
@@ -457,6 +458,7 @@ composition_brief 的六个字段均为非空字符串：
         slide_type: str, page_number: int, total_pages: int,
         project_brief: str, context_info: str, style_genes: str,
         global_constitution: str, current_page_brief: str,
+        design_rules: str = "",
     ) -> str:
         """Both HTML entry points share one contract; legacy genes are a fallback."""
         template_context = DesignPrompts._build_template_html_context(template_html)
@@ -464,7 +466,7 @@ composition_brief 的六个字段均为非空字符串：
             template_html, page_number, total_pages, slide_type, slide_title)
         design_system = (global_constitution or "").strip() or (style_genes or "").strip()
         if not design_system:
-            design_system = "从模板提取配色、字体和稳定锚点；无模板时建立简洁一致的视觉规范。"
+            design_system = "从模板提取配色、字体、标志性视觉母题和稳定锚点；无模板时根据主题建立有辨识度且一致的视觉规范。"
         brief_block = f"**页面表达补充**\n{current_page_brief}" if current_page_brief else ""
         images_info = ""
         if _is_image_service_enabled() and 'images_summary' in slide_data:
@@ -492,7 +494,7 @@ composition_brief 的六个字段均为非空字符串：
 {template_context}
 {DesignPrompts._build_template_guidance_context()}
 
-{EDITORIAL_DESIGN_RULES}
+{design_rules or design_rules_for(None)}
 
 为第 {page_number} / {total_pages} 页生成完整 PPT HTML：{slide_title}（{slide_type}）。
 {locked_zones}
@@ -507,7 +509,7 @@ composition_brief 的六个字段均为非空字符串：
 {context_info}
 
 **职责与取舍**
-在编辑式设计规范内落实用户的明确要求。沿用整套视觉规范，参考 composition_brief 的本页意图、信息关系和跨页节奏，按内容构图并保留关键事实。
+用户的明确要求优先，再运用上述设计原则。沿用整套视觉规范和标志性母题，参考 composition_brief 的本页意图、信息关系和跨页节奏，按内容构图并保留关键事实。
 可见文字只取自观众内容和有据的图表数据。用图解表达机制，制作备注、提示词、布局参数、绘制动作和推理不得出现在画面中。图解节拍只用 HTML 属性表达。
 
 {DesignPrompts._build_design_quality_context()}
@@ -543,7 +545,7 @@ composition_brief 的六个字段均为非空字符串：
         prompt = DesignPrompts._build_slide_html_prompt(
             slide_data, template_html, slide_title, slide_type, page_number, total_pages,
             DesignPrompts._build_project_brief(requirements), context_info, style_genes,
-            global_constitution, current_page_brief,
+            global_constitution, current_page_brief, design_rules_for(requirements),
         )
         return DesignPrompts._finalize_prompt(prompt, requirements)
 
@@ -564,6 +566,7 @@ composition_brief 的六个字段均为非空字符串：
         prompt = DesignPrompts._build_slide_html_prompt(
             slide_data, template_html, slide_title, slide_type, page_number, total_pages,
             project_brief, context_info, style_genes, global_constitution, current_page_brief,
+            design_rules_for(confirmed_requirements),
         )
         return DesignPrompts._finalize_prompt(prompt, confirmed_requirements)
 

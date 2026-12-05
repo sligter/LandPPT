@@ -20,9 +20,9 @@ def test_upstream_prompts_request_compact_visual_tokens(entry):
     else:
         prompt = DesignPrompts.get_style_genes_extraction_prompt(template)
     assert prompt.count(template) == 1
-    for field in ("palette", "typography", "spacing", "anchors", "components"):
+    for field in ("palette", "typography", "spacing", "anchors", "components", "signature"):
         assert f"- {field}：" in prompt
-    assert "500 字" in prompt
+    assert "600 字" in prompt
     assert "默认值" in prompt
     assert "不指定单页分栏" in prompt
     assert "版式参考工具箱" not in prompt

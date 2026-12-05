@@ -21,7 +21,7 @@ class SystemPrompts:
 - 不通过海外外链加载字体（如 Google Fonts、Adobe Fonts）。默认使用系统字体栈：正文 system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif；等宽 ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace。除非已提供可访问的 @font-face，否则不要在 CSS 中写未加载的 web font 名（如 DM Sans、Inter、JetBrains Mono）。
 - 图标少量场景优先内联 SVG/CSS/Unicode，不为少量图标引入整套远程图标库。
 - 图表可用 Chart.js/ECharts.js/D3.js，公式可用 MathJax，代码高亮可用 Prism.js；仅在确有需要时按需加载。
-- 有信息表达功能的背景纹理和分隔线优先用 CSS 或内联 SVG 实现。
+- 背景纹理、分隔线、光影等视觉元素优先用 CSS 或内联 SVG 实现。
 - 事实准确、结构清晰、输出格式可解析。
 - 若任务要求 JSON 或 HTML，只输出指定格式，不附加解释。"""
 
@@ -77,7 +77,7 @@ class SystemPrompts:
 - 默认使用系统字体栈；未通过 @font-face 实际加载的 web font 名不要写进 CSS。
 - 图标少量场景优先内联 SVG/CSS/Unicode。
 - 图表/公式/代码高亮仅在确有需要时按需加载，关闭非必要动画和重复初始化。
-- 用 CSS 或内联 SVG 实现有信息表达功能的背景元素。"""
+- 背景纹理、光影和装饰图形用 CSS 或内联 SVG 实现。"""
 
     # ----------------------------------------------------------------
     # 默认系统提示词
@@ -92,11 +92,11 @@ class SystemPrompts:
     def get_keynote_style_prompt() -> str:
         return SystemPrompts.with_cache_prefix("""请生成Apple风格的发布会PPT页面：
 1. 黑色背景，简洁现代的设计
-2. 开放式排版，用对齐、留白和细分割线突出重点信息
+2. 大胆留白与超大字号制造舞台感，用光影和高对比突出重点信息
 3. 使用科技蓝或品牌色作为高亮色
 4. 大字号标题，清晰的视觉层级
 5. 有明确表达功能的图标优先使用内联 SVG，图表优先使用纯 HTML/CSS/SVG 实现
-6. 结尾页（thankyou/conclusion 类型）用一个清晰焦点收束，并呼应开场的排版
+6. 结尾页（thankyou/conclusion 类型）要令人印象深刻：可用特殊背景、光效文字或呼应开场的视觉高潮收束
 
 """ + SystemPrompts.get_resource_performance_prompt())
 

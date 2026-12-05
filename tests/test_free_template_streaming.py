@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from landppt.services.prompts.editorial_design import EDITORIAL_DESIGN_RULES
+from landppt.services.prompts.editorial_design import CREATIVE_DESIGN_PRINCIPLES, EDITORIAL_DESIGN_RULES
 from landppt.services.template.template_selection_service import TemplateSelectionService
 
 
@@ -101,7 +101,8 @@ async def test_stream_free_template_generation_emits_preview_and_persists_final_
     assert final_metadata["free_template_prompt"]
     assert stub.cleared_projects == ["proj12345678"]
     assert stub.global_template_service.calls[0]["prompt_is_ready"] is True
-    assert stub.global_template_service.calls[0]["prompt"].count(EDITORIAL_DESIGN_RULES) == 1
+    assert stub.global_template_service.calls[0]["prompt"].count(CREATIVE_DESIGN_PRINCIPLES) == 1
+    assert EDITORIAL_DESIGN_RULES not in stub.global_template_service.calls[0]["prompt"]
 
 
 @pytest.mark.asyncio
@@ -177,7 +178,8 @@ async def test_video_template_generation_sends_topic_evidence_and_custom_layout(
     assert request["prompt_is_ready"] is True
     assert events[-1]["type"] == "complete"
     assert project.project_metadata["free_template_prompt"] == prompt
-    assert prompt.count(EDITORIAL_DESIGN_RULES) == 1
+    assert prompt.count(CREATIVE_DESIGN_PRINCIPLES) == 1
+    assert EDITORIAL_DESIGN_RULES not in prompt
     assert "浅暖底色" not in prompt
     assert "风格偏好：general" not in prompt
     for text in ("极地科考路线", "冻土区无法扎营", "标题放在左侧路线图旁", "面向高中地理社团", "版面结构"):

@@ -17,7 +17,7 @@ AUDIENCE_OPTIONS = [
     "客户群体", "培训学员", "项目团队", "行业专家", "普通大众", "自定义",
 ]
 PAGE_MODES = {"ai_decide", "custom_range"}
-STYLES = {"general", "keynote", "custom"}
+STYLES = {"general", "keynote", "editorial", "custom"}
 LANGUAGES = {"zh", "en"}
 BOOLEAN_FIELDS = ("network_mode", "include_transition_pages", "include_page_numbers")
 TEXT_LIMITS = {"topic": 200, "requirements": 4000, "custom_audience": 200, "custom_style_prompt": 1000}
@@ -62,7 +62,7 @@ fields 可用键与取值：
 - audience_type: {"、".join(AUDIENCE_OPTIONS)}；不在列表中时用“自定义”并填写 custom_audience
 - custom_audience: 字符串
 - page_count_mode: ai_decide | custom_range；custom_range 时给出 min_pages、max_pages（5~50 的整数）
-- ppt_style: general（通用）| keynote（发布会）| custom（自定义，需填写 custom_style_prompt）
+- ppt_style: general（通用，由主题推导视觉方向）| keynote（发布会）| editorial（编辑极简）| custom（自定义，需填写 custom_style_prompt）
 - custom_style_prompt: 字符串
 - language: zh | en（演示内容语言）
 - network_mode / include_transition_pages / include_page_numbers: 布尔值
