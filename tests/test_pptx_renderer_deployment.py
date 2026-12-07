@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -227,6 +228,62 @@ def test_production_compose_uses_published_renderer_and_dev_still_builds():
         assert renderer["network_mode"] == "none"
         assert renderer["read_only"] is True
         assert renderer["user"] == "10001:10001"
+
+
+@pytest.fixture
+def renderer_worker(tmp_path, monkeypatch):
+    path = ROOT / "scripts/pptx-renderer/worker.py"
+    spec = importlib.util.spec_from_file_location("renderer_worker", path)
+    worker = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(worker)
+    clock = SimpleNamespace(now=1000)
+    monkeypatch.setattr(worker, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    monkeypatch.setattr(worker, "HEALTH_DEADLINE", tmp_path / "heartbeat")
+    monkeypatch.setattr(worker, "SPOOL", tmp_path)
+    monkeypatch.setattr(worker, "reap", lambda: None)
+    return worker, clock
+
+
+def test_renderer_health_expires_when_the_poll_loop_stops(renderer_worker):
+    worker, clock = renderer_worker
+    with pytest.raises(SystemExit, match="heartbeat unavailable"):
+        worker.check_health()
+
+    worker.process_jobs([])
+    worker.check_health()
+    clock.now += worker.POLL_STALL_TIMEOUT
+    with pytest.raises(SystemExit, match="heartbeat expired"):
+        worker.check_health()
+
+    worker.process_jobs([])
+    worker.check_health()
+
+
+def test_renderer_health_allows_a_long_conversion_but_expires_if_it_stalls(
+    renderer_worker, monkeypatch
+):
+    worker, clock = renderer_worker
+    job = worker.SPOOL / "pptx-job"
+    job.mkdir()
+    (job / "ready").touch()
+    converted = []
+
+    def convert(claimed_job, fonts):
+        assert (claimed_job / "running").is_file()
+        clock.now += worker.CONVERSION_TIMEOUT
+        worker.check_health()
+        clock.now += worker.POLL_STALL_TIMEOUT
+        with pytest.raises(SystemExit, match="heartbeat expired"):
+            worker.check_health()
+        converted.append(claimed_job)
+
+    monkeypatch.setattr(worker, "convert", convert)
+    worker.process_jobs([])
+    assert converted == [job]
+    worker.check_health()
+    clock.now += worker.POLL_STALL_TIMEOUT
+    with pytest.raises(SystemExit, match="heartbeat expired"):
+        worker.check_health()
 
 
 @pytest.fixture

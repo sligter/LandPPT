@@ -41,6 +41,14 @@ renderer network disabled, filesystem read-only, capabilities dropped and
 temporary storage bounded. The standalone Compose file remains available for a
 locally running Python application.
 
+If PPTX imports time out, check the renderer with `docker compose ps pptx-renderer`
+using the same Compose file you started it with. The image checks a heartbeat
+from the worker loop. A heartbeat expires after 15 seconds without progress
+while polling, or 115 seconds during a conversion (including the 100-second
+LibreOffice timeout). Docker marks the container `unhealthy` after three failed
+probes; this status does not restart it. Once you have checked the logs, use
+`docker compose restart pptx-renderer` to recover and retry the import.
+
 ## Helm and Argo CD
 
 The Argo CD overlay runs `python -m landppt.cli migrate-and-bootstrap` as a
