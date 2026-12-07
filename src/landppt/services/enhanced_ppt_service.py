@@ -673,14 +673,23 @@ class EnhancedPPTService(PPTService):
     async def select_global_template_for_project(self, project_id: str, template_id: Optional[int] = None, user_id: Optional[int] = None) -> Dict[str, Any]:
         return await self.template_selection.select_global_template_for_project(project_id, template_id, user_id=user_id)
 
-    async def select_free_template_for_project(self, project_id: str, user_id: Optional[int] = None) -> Dict[str, Any]:
-        return await self.template_selection.select_free_template_for_project(project_id, user_id=user_id)
+    async def select_free_template_for_project(
+        self, project_id: str, user_id: Optional[int] = None, template_kind: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        return await self.template_selection.select_free_template_for_project(
+            project_id, user_id=user_id, template_kind=template_kind,
+        )
 
     async def get_selected_global_template(self, project_id: str, user_id: Optional[int] = None) -> Optional[Dict[str, Any]]:
         return await self.template_selection.get_selected_global_template(project_id, user_id=user_id)
 
-    def stream_free_template_generation(self, project_id: str, user_id: Optional[int] = None, force: bool = False):
-        return self.template_selection.stream_free_template_generation(project_id, user_id=user_id, force=force)
+    def stream_free_template_generation(
+        self, project_id: str, user_id: Optional[int] = None, force: bool = False,
+        template_kind: Optional[str] = None,
+    ):
+        return self.template_selection.stream_free_template_generation(
+            project_id, user_id=user_id, force=force, template_kind=template_kind,
+        )
 
     def clear_cached_style_genes(self, project_id: Optional[str] = None):
         return self.creative_design.clear_cached_style_genes(project_id)

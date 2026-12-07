@@ -609,7 +609,8 @@ const AGENT_TOOL_META = {
     replace_slide: { label: '整页重写', icon: 'fa-file-code' },
     validate_draft: { label: '安全校验', icon: 'fa-shield-halved' },
     diff_draft: { label: '查看改动', icon: 'fa-code-compare' },
-    undo_last_edit: { label: '撤销上一步', icon: 'fa-rotate-left' }
+    undo_last_edit: { label: '撤销上一步', icon: 'fa-rotate-left' },
+    generate_image: { label: '生成配图', icon: 'fa-image' }
 };
 
 const AGENT_STATUS_TEXT = {

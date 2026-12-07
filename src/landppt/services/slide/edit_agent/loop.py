@@ -20,6 +20,7 @@ from . import events
 from .draft import SlideDraft
 from .events import AgentEventEmitter, EventCallback
 from .html_safety import compute_slide_html_hash, validate_slide_html
+from .images import AgentImageGenerator
 from .prompt import build_messages
 from .protocol import (
     AgentTurn,
@@ -73,15 +74,17 @@ class SlideEditAgentRun:
         *,
         event_callback: Optional[EventCallback] = None,
         handle: Optional[AgentRunHandle] = None,
+        image_generator: Optional[AgentImageGenerator] = None,
     ):
         self.context = context
         self.user_ppt_service = user_ppt_service
         self.handle = handle
+        self.image_generator = image_generator
         self.emitter = AgentEventEmitter(context.run_id, event_callback)
         self.max_iterations = coerce_agent_max_iterations(context.request.maxIterations)
         self.role = _provider_role(context.request)
         self.draft = SlideDraft(context.base_html)
-        self.toolbox = SlideEditToolbox(context, self.draft)
+        self.toolbox = SlideEditToolbox(context, self.draft, image_generator)
         self._iterations_used = 0
 
     # ------------------------------------------------------------------
@@ -99,7 +102,7 @@ class SlideEditAgentRun:
             protocol=protocol.value,
             maxIterations=self.max_iterations,
             baseHash=self.draft.base_hash,
-            tools=SlideEditToolbox.tool_names(),
+            tools=SlideEditToolbox.tool_names(self.image_generator is not None),
         )
 
         try:
@@ -121,7 +124,7 @@ class SlideEditAgentRun:
 
     def _reset_draft(self) -> None:
         self.draft = SlideDraft(self.context.base_html)
-        self.toolbox = SlideEditToolbox(self.context, self.draft)
+        self.toolbox = SlideEditToolbox(self.context, self.draft, self.image_generator)
         self._iterations_used = 0
 
     # ------------------------------------------------------------------
@@ -185,10 +188,15 @@ class SlideEditAgentRun:
             self.draft,
             protocol=protocol,
             max_iterations=self.max_iterations,
+            image_generator=self.image_generator,
         )
         chat = self._chat_fn()
         if protocol is ToolProtocol.NATIVE:
-            return NativeToolProtocolAdapter(chat, messages, SlideEditToolbox.native_schemas())
+            return NativeToolProtocolAdapter(
+                chat,
+                messages,
+                SlideEditToolbox.native_schemas(self.image_generator is not None),
+            )
         return TextToolProtocolAdapter(chat, messages)
 
     def _chat_fn(self):
@@ -237,7 +245,7 @@ class SlideEditAgentRun:
         )
 
         try:
-            result = self.toolbox.execute(call.name, call.arguments)
+            result = await self.toolbox.aexecute(call.name, call.arguments)
         except Exception as exc:  # noqa: BLE001
             await self.emitter.emit_error(exc, phase="tool", iteration=iteration, tool=call.name)
             setattr(exc, "_slide_edit_error_emitted", True)
@@ -357,11 +365,14 @@ class SlideEditAgentService:
         handle: Optional[AgentRunHandle] = None,
     ) -> SlideEditRunResult:
         context = SlideEditAgentContext.from_request(request)
+        user_id = getattr(user_ppt_service, "user_id", None)
+        image_generator = await AgentImageGenerator.for_user(user_id)
         run = SlideEditAgentRun(
             context,
             user_ppt_service,
             event_callback=event_callback,
             handle=handle,
+            image_generator=image_generator,
         )
         return await run.execute()
 

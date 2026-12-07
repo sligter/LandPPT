@@ -359,6 +359,156 @@ class TemplatePrompts:
             {"include_page_numbers": include_page_numbers},
         )
 
+    # ------------------------------------------------------------------
+    # 超级模板（多版式母版组）
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def build_outline_layout_plan(slides: List[Dict[str, Any]], max_points_chars: int = 60) -> str:
+        """逐页列出大纲，让模型把页面归并到版式并标注 data-layout-pages。"""
+        lines: List[str] = []
+        for idx, slide in enumerate(slides, start=1):
+            if not isinstance(slide, dict):
+                continue
+            title = slide.get("title") or f"第{idx}页"
+            slide_type = slide.get("slide_type") or slide.get("type") or ""
+            points = slide.get("content_points") or []
+            if isinstance(points, list):
+                points_text = "；".join(str(item) for item in points if item)
+            else:
+                points_text = str(points)
+            if len(points_text) > max_points_chars:
+                points_text = points_text[: max_points_chars - 1] + "…"
+            tag = f"（{slide_type}）" if slide_type else ""
+            lines.append(f"{idx}. {title}{tag}" + (f"：{points_text}" if points_text else ""))
+        if not lines:
+            return TemplatePrompts.default_layout_plan()
+        return (
+            "逐页大纲：\n" + "\n".join(lines) + "\n\n"
+            "把信息关系相近的页面归并到同一版式，通常 6–10 个版式：封面、目录（大纲有目录页时）、"
+            "章节过渡（有过渡页时）、结尾各一个；内容页按信息关系（多要点、对比、流程、时间线、数据、图文、引言、团队等）"
+            "设计 3–6 个结构明显不同的内容版式。\n"
+            "每个版式用 data-layout-pages 标注它服务的页码（逗号分隔），每一页恰好归属一个版式；"
+            "示例文案取自这些页面的标题和要点，展示真实内容密度。"
+        )
+
+    @staticmethod
+    def default_layout_plan(outline_text: str = "") -> str:
+        outline_text = (outline_text or "").strip()
+        if outline_text:
+            return (
+                "参考以下大纲或内容样例推导需要的版式（通常 6–10 个），不写 data-layout-pages：\n"
+                f"{outline_text[:4000]}\n\n"
+                "至少包含封面、目录、章节过渡、结尾，以及覆盖样例中各类信息关系的内容版式；示例文案取自样例。"
+            )
+        return (
+            "没有具体大纲，设计一套通用版式（8–10 个），不写 data-layout-pages：封面 cover、目录 toc、章节过渡 section、"
+            "多要点内容 content、对比 comparison、流程或时间线 process/timeline、数据 data、图文 image、引言 quote、结尾 closing。"
+            "示例文案贴合用户描述的主题。"
+        )
+
+    @staticmethod
+    def get_super_template_image_prompt_text(image_capability: Dict[str, Any] = None) -> str:
+        if image_capability and image_capability.get("enabled"):
+            sizes = "、".join(image_capability.get("sizes") or []) or "1024x1024"
+            limit = min(int(image_capability.get("max_images") or 6), 6)
+            return f"""**内嵌配图**
+系统已接入 AI 生图（可选尺寸：{sizes}），整套模板最多 {limit} 张，优先用在封面主视觉、章节氛围和图文版式。
+- 图片写成：`<img data-image-prompt="英文画面描述" data-image-size="宽x高" alt="中文说明" style="width:…;height:…;object-fit:cover">`，不写 src，系统生成后回填。
+- 背景图写在容器上：`data-bg-image-prompt="…" data-image-size="…"`。
+- 画面描述写清主体、构图与留白方向；全套选定同一种画风，明暗跟随版式底色，色调取自模板主色，主体背景渐隐到底色（系统会自动补上配色约束）；不要求图中出现文字、Logo、水印。
+- 尺寸选比例最接近图片容器的一档；容器给出明确宽高。图片要融进版面：主视觉贴边出血或占半幅，边缘用 mask-image 或与底色同色的渐变过渡，压字处叠加遮罩保证对比度；不加厚边框和浓投影。
+- 图标、图表、几何装饰继续用内联 SVG/CSS，不占用图片名额。"""
+        return """**内嵌配图**
+系统未开启 AI 生图：主视觉、插画与图标用内联 SVG 和 CSS 绘制（剪影、几何构成、渐变光斑、纹理等），
+与主题呼应且不遮挡文字；不要引用外部图片 URL，不要写 data-image-prompt。"""
+
+    @staticmethod
+    def get_super_template_contract_text(include_page_numbers: bool = True) -> str:
+        page_number_line = (
+            "- 页码锚点（如 `01 / 12`）在所有内容版式中位置一致；封面、目录和结尾可以省略。"
+            if include_page_numbers else "- 不显示页码。"
+        )
+        return f"""**结构契约（必须遵守）**
+- 输出完整 HTML 文档；`<head>` 内一个 `<style>`，在 `:root` 定义配色角色、字体栈、字号阶梯和间距变量，所有版式共享这些变量与公共组件类。
+- `<body>` 内放 `<main class="deck-wrapper" data-landppt-template-set="英文短名">`，每个版式写成：
+  `<section class="slide-frame"><article class="slide-container" data-layout="英文短横线id" data-layout-role="角色" data-layout-name="中文名">…</article></section>`
+- data-layout 唯一；data-layout-role 取值：cover / toc / section / content / comparison / timeline / process / data / image / quote / team / summary / closing。
+- `.slide-container` 固定 `width:1280px;height:720px;position:relative;overflow:hidden`；`.deck-wrapper` 纵向排列各版式、间距 32px，供预览浏览。
+- 主题字体：分别为标题、正文、数字/英文定义字体栈（含中文回退字体），用字重、字号对比和字距建立层级，跨版式一致。
+- 关键文字容器加 data-slot（title、subtitle、body、items、caption、metric 等），便于后续替换。
+- 每个版式填写简短而有代表性的示例文案，展示真实排版效果；不用 {{{{ }}}} 占位符，不写模板控制语法。
+- 不写 `<script>`，不放预览工具栏或导航按钮。
+{page_number_line}
+- 控制体积：公共样式抽成类复用，单个版式结构精炼，整份文件尽量不超过 30KB，避免输出被截断。"""
+
+    @staticmethod
+    def build_super_template_prompt(
+        user_prompt: str,
+        layout_plan: str,
+        image_capability: Dict[str, Any] = None,
+        mode_instruction: str = "",
+        include_page_numbers: bool = True,
+        design_rules: str = CREATIVE_DESIGN_PRINCIPLES,
+    ) -> str:
+        """超级模板：一个 HTML 文件内含覆盖整套演示所需版式的母版组。"""
+        mode_section = f"{mode_instruction.strip()}\n\n" if mode_instruction else ""
+        prompt = f"""你是一位视觉系统设计师。请交付一套「超级模板」：一个 HTML 文件内含多套共享同一视觉语言的 1280×720 版式，覆盖整套演示需要的页面类型。
+它们要一眼同源（配色、字体、母题、锚点一致），又在版面结构上明显不同（分栏、焦点位置、图文关系、信息密度）。
+
+{mode_section}用户需求：
+{user_prompt}
+
+{design_rules}
+
+用户需求优先；在此基础上运用上述原则，并提取参考素材中可复用的风格。
+
+**版式规划**
+{layout_plan}
+
+**设计方法**
+1. 先从主题提炼一句视觉主张，推导配色角色、字体性格、标志性母题和空间节奏。
+2. 定义共享骨架：标题锚点、主舞台、编号锚点在各版式中的规则，以及卡片、标签、分隔线、数字等公共组件。
+3. 逐个设计版式：封面与结尾有仪式感并互相呼应；目录体现结构；过渡页留白聚焦；内容版式按信息关系选择构图。
+4. 自检：每个版式在 1280×720 内无溢出、无滚动；文字与背景对比清晰；不同版式结构差异明显。
+
+{TemplatePrompts.get_super_template_contract_text(include_page_numbers)}
+
+{TemplatePrompts.get_super_template_image_prompt_text(image_capability)}
+
+直接输出完整 HTML，使用```html```代码块返回，不要附加解释。"""
+        return apply_page_number_prompt_filter(
+            prompt.strip(),
+            {"include_page_numbers": include_page_numbers},
+        )
+
+    @staticmethod
+    def build_free_super_template_user_prompt(
+        project: Any,
+        outline: Dict[str, Any],
+        confirmed: Dict[str, Any],
+    ) -> str:
+        """自由超级模板的项目信息部分（版式规划单独给出）。"""
+        topic = getattr(project, "topic", "") or (outline or {}).get("title") or ""
+        scenario = getattr(project, "scenario", "") or confirmed.get("scenario", "")
+        focus_content = confirmed.get("focus_content") or []
+        if isinstance(focus_content, list):
+            focus_content = "、".join(str(item) for item in focus_content if item)
+        ppt_style = confirmed.get("ppt_style") or ""
+        fields = [
+            ("主题", topic),
+            ("场景", scenario),
+            ("受众", confirmed.get("target_audience")),
+            ("风格偏好", style_label(ppt_style) if ppt_style else ""),
+            ("自定义风格补充", confirmed.get("custom_style_prompt")),
+            ("项目说明", confirmed.get("description")),
+            ("内容重点", focus_content),
+            ("补充要求", confirmed.get("requirements")),
+        ]
+        lines = [f"{label}：{value}" for label, value in fields if value]
+        lines.append(f"这是为「{topic or '本项目'}」量身定制的视觉系统，不是换了标题的通用商务皮肤。")
+        return apply_page_number_prompt_filter("\n".join(lines), confirmed)
+
     @staticmethod
     def build_template_generation_prompt(
         user_prompt: str,

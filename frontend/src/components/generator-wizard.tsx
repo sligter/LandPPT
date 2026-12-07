@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Alert, Button, Checkbox, Flex, Form, Input, Modal, Space, Spin, Tabs, Typography } from 'antd';
+import { Alert, Button, Checkbox, Flex, Form, Input, Modal, Segmented, Space, Spin, Tabs, Typography } from 'antd';
 import { CodeOutlined, ExpandOutlined, EyeOutlined, ReloadOutlined } from '@ant-design/icons';
 import type { TemplateWizardController } from '../controllers/template-wizard-controller';
 import { modalFocus } from './modal-focus';
@@ -8,7 +8,7 @@ import './generator-wizard.css';
 
 function TemplatePreview({ html, fullscreen = false }: { html: string; fullscreen?: boolean }) {
   return <div className={`template-wizard-preview${fullscreen ? ' is-fullscreen' : ''}`}>
-    {html ? <SlideDocument html={html} title={fullscreen ? '自由模板全屏预览' : '自由模板预览'} contain={fullscreen} interactive={fullscreen} /> : <Typography.Text type="secondary">模板生成后将在这里显示</Typography.Text>}
+    {html ? <SlideDocument html={html} title={fullscreen ? '自由模板全屏预览' : '自由模板预览'} contain={fullscreen} interactive /> : <Typography.Text type="secondary">模板生成后将在这里显示</Typography.Text>}
   </div>;
 }
 
@@ -48,7 +48,7 @@ export function GeneratorWizard({ controller }: { controller: TemplateWizardCont
   }, [state.open]);
   const cancel = () => controller.cancel();
   return <>
-    <Modal centered destroyOnHidden open={state.open} title="自由模板 · AI 设计" width={1040} className="template-wizard" onCancel={cancel} mask={{ closable: false }} modalRender={modalFocus}
+    <Modal centered destroyOnHidden open={state.open} title={state.kind === 'super' ? '超级模板 · AI 设计' : '自由模板 · AI 设计'} width={1040} className="template-wizard" onCancel={cancel} mask={{ closable: false }} modalRender={modalFocus}
       footer={<Flex className="template-wizard-footer" justify="space-between" gap={8} wrap><Button onClick={cancel}>取消</Button><Space wrap><Button icon={<ReloadOutlined aria-hidden />} disabled={state.busy || state.blocked} onClick={() => void controller.generate(true)}>重新生成</Button><Button type="primary" loading={state.phase === 'confirming' && state.busy} disabled={state.busy || state.blocked || !state.ready || !state.draft.trim()} onClick={() => void controller.confirm()}>确认并开始生成PPT</Button></Space></Flex>}>
       <div className="template-wizard-layout">
         <section className="template-wizard-design" aria-label="模板设计预览">
@@ -66,6 +66,7 @@ export function GeneratorWizard({ controller }: { controller: TemplateWizardCont
           <Typography.Title level={5}>确认使用此模板</Typography.Title>
           <Typography.Paragraph type="secondary">先预览和调整模板，确认后开始生成演示文稿。</Typography.Paragraph>
           <Form layout="vertical">
+            <Form.Item label="模板类型" extra={state.kind === 'super' ? '按大纲生成多版式母版组（封面、目录、过渡、多种内容版式、结尾），统一字体与主题，开启 AI 生图时内嵌配图。切换后点击「重新生成」。' : '一个通用页面母版。切换后点击「重新生成」。'}><Segmented block aria-label="模板类型" value={state.kind} disabled={state.busy} onChange={value => controller.setKind(value as 'single' | 'super')} options={[{ value: 'single', label: '单页母版' }, { value: 'super', label: '超级模板' }]} /></Form.Item>
             <Form.Item><Checkbox checked={state.save} disabled={state.busy} onChange={event => controller.setSave(event.target.checked)}>保存到模板库</Checkbox></Form.Item>
             {state.save && <Form.Item label="模板名称" htmlFor="template-wizard-name" extra="名称冲突时会自动添加后缀。"><Input id="template-wizard-name" value={state.name} disabled={state.busy} onChange={event => controller.setName(event.target.value)} /></Form.Item>}
             <Form.Item label="调整要求" htmlFor="template-wizard-adjustment"><Input.TextArea id="template-wizard-adjustment" value={state.adjustment} disabled={state.busy || !state.ready} autoSize={{ minRows: 3, maxRows: 6 }} placeholder="例如：改为蓝色主题，增加留白" onChange={event => controller.setAdjustment(event.target.value)} /></Form.Item>

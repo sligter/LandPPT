@@ -21,6 +21,13 @@ from .models.slide_image_info import (
 )
 from .image.models import ImageSourceType
 from .prompt_asset_service import strip_base64_image_payloads_for_prompt
+from .image.visual_style import (
+    IMAGE_EMBED_GUIDE,
+    IMAGE_PROMPT_GUIDE,
+    extract_visual_style,
+    harmonize_generation_prompt,
+    style_digest,
+)
 from .prompts.system_prompts import SystemPrompts
 from ..utils.http_clients import shared_http_session
 
@@ -248,11 +255,14 @@ class PPTImageProcessor:
         topic = self._clean_compact_text(project_topic, 80)
         title = self._clean_compact_text(slide_title, 80)
         desc = self._clean_compact_text(description or slide_content, 140)
+        composition = {
+            "background": "wide atmospheric scene, low detail and low contrast, large calm areas for overlaid text",
+            "decoration": "abstract texture or quiet detail shot, soft focus, no distinct focal object",
+            "icon": "single simple symbolic object, centered, plain background",
+        }.get(purpose, "one clear subject placed off-center, generous negative space on the opposite side for text")
         return (
-            "Professional presentation visual, clean modern composition, "
-            f"topic: {topic}, slide: {title}, purpose: {purpose}, "
-            f"visual brief: {desc}, image {image_index}, no text, no watermark, "
-            "high quality, suitable for a 16:9 business slide."
+            f"{desc}. Visual for a presentation slide titled \"{title}\" about {topic}. "
+            f"{composition}; editorial, refined, not stock-photo looking; image {image_index} of a consistent series."
         )
 
     def _parse_planned_dimensions(
@@ -418,11 +428,10 @@ class PPTImageProcessor:
 
                 # 构建包含模板HTML的提示词
                 template_context = ""
-                if template_html.strip():
-                    template_excerpt = strip_base64_image_payloads_for_prompt(template_html)[:500]
-                    template_context = f"""
-当前PPT模板HTML参考：
-{template_excerpt}...
+                digest = style_digest(extract_visual_style(template_html))
+                if digest:
+                    template_context = f"""【页面视觉风格（配图需与之融合）】
+{digest}
 """
 
                 prompt = f"""作为专业的PPT设计师，请一次性完成以下幻灯片的图片规划。先判断该页面内容是否需要或适合配图，如果不需要或不适合配图则返回0；如果需要，请同时给出图片来源、数量、搜索关键词、AI生成尺寸和AI生成提示词。
@@ -487,7 +496,9 @@ class PPTImageProcessor:
 - 只允许从“AI生成图片可选尺寸”中选择尺寸
 - 对 local/network 需求必须直接给出 search_keywords，后续不会再调用LLM生成关键词
 - 对 ai_generated 需求必须直接给出 width、height 和 generation_prompts，后续不会再调用LLM选择尺寸或生成提示词
-- generation_prompts 必须是英文，每张图片一个提示词，长度不超过120词，避免文字、Logo、水印
+- generation_prompts 必须是英文，每张图片一个提示词，按下方「生图提示词写法」撰写
+
+{IMAGE_PROMPT_GUIDE}
 
 请以JSON格式返回分析结果，格式如下：
 {{
@@ -942,6 +953,8 @@ class PPTImageProcessor:
                 for prompt in (requirement.generation_prompts or [])
                 if self._clean_compact_text(prompt, 900)
             ]
+            # 页面配色/明暗写进每条提示词，保证整套配图色调一致、能融进版面。
+            visual_style = extract_visual_style(template_html)
 
             # 为每张图片生成不同的提示词
             for i in range(requirement.count):
@@ -961,6 +974,7 @@ class PPTImageProcessor:
                 if not image_prompt:
                     logger.warning(f"无法生成第{i+1}张图片的提示词")
                     continue
+                image_prompt = harmonize_generation_prompt(image_prompt, visual_style)
 
                 # 创建图片生成请求
                 from .image.models import ImageGenerationRequest, ImageProvider
@@ -2083,14 +2097,12 @@ class PPTImageProcessor:
 需要插入的图片信息：
 {images_info}
 
+页面视觉风格：{style_digest(extract_visual_style(slide_html)) or "从上方 HTML 自行判断"}
+
 要求：
-- 请在HTML中合理使用这些图片资源
-- 图片地址已经是绝对地址，可以直接使用
-- 根据图片用途、内容描述和实际尺寸选择合适的位置和样式
-- 充分利用图片的尺寸信息（宽度x高度）来优化布局设计
-- 根据图片文件大小和格式选择合适的显示策略
-- 确保图片与页面内容和设计风格协调
-- 可以使用CSS对图片进行适当的样式调整（大小、位置、边框等）
+- 图片地址已经是绝对地址，可以直接使用；按图片宽高比选择容器，必要时调整原有布局为图片让出完整区域，而不是塞进剩余角落。
+- 保持原有文字内容、配色变量、字体和页眉页脚不变。
+{IMAGE_EMBED_GUIDE}
 
 
 **重要输出格式要求**：

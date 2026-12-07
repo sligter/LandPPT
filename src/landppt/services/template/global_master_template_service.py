@@ -21,6 +21,23 @@ from ...database.database import AsyncSessionLocal
 from ..prompts.system_prompts import SystemPrompts
 from ..prompts.template_prompts import REFERENCE_ANALYSIS_GUIDE, TemplatePrompts
 from ..prompt_asset_service import materialize_base64_image_data_urls_for_prompt
+from .super_template import (
+    TEMPLATE_KIND_SUPER,
+    finalize_super_template,
+    is_super_template,
+    normalize_template_kind,
+    template_image_generator,
+    with_super_tag,
+)
+
+
+def _image_capability(image_generator) -> Optional[Dict[str, Any]]:
+    """把配图生成器转成提示词里的能力说明；未开启时返回 None。"""
+    if image_generator is None:
+        return None
+    info = image_generator.describe()
+    info["max_images"] = getattr(image_generator, "max_images", 6)
+    return info
 
 # Configure logger for this module
 logger = logging.getLogger(__name__)
@@ -530,16 +547,39 @@ class GlobalMasterTemplateService:
                                       tags: List[str] = None, generation_mode: str = "text_only",
                                       reference_image: dict = None, reference_images: List[dict] = None,
                                       reference_pptx: dict = None,
-                                      prompt_is_ready: bool = False):
+                                      prompt_is_ready: bool = False,
+                                      template_kind: str = "single",
+                                      outline_text: str = ""):
         """Generate a new template using AI (non-streaming) - does not save to database"""
+        template_kind = normalize_template_kind(template_kind)
+        image_generator = await self._super_image_generator(template_kind)
         messages = await self._prepare_template_generation_messages(
             prompt, generation_mode, reference_image, reference_images,
             reference_pptx, prompt_is_ready,
+            template_kind=template_kind, outline_text=outline_text,
+            image_capability=_image_capability(image_generator),
         )
         response = await self._chat_completion(messages=messages)
-        return self._template_generation_result(
+        result = self._template_generation_result(
             response.content, prompt, template_name, description, tags,
         )
+        if template_kind == TEMPLATE_KIND_SUPER:
+            await self._finalize_super_result(result, image_generator)
+        return result
+
+    async def _super_image_generator(self, template_kind: str):
+        if template_kind != TEMPLATE_KIND_SUPER:
+            return None
+        return await template_image_generator(self.user_id)
+
+    async def _finalize_super_result(self, result: dict, image_generator, on_status=None) -> None:
+        html, stats = await finalize_super_template(
+            result["html_template"], image_generator, on_status=on_status,
+        )
+        result["html_template"] = html
+        result["tags"] = with_super_tag(result.get("tags"))
+        result["template_kind"] = TEMPLATE_KIND_SUPER
+        result["image_stats"] = stats
 
     def _template_generation_result(self, response, prompt, template_name, description, tags):
         if not response or not response.strip():
@@ -558,8 +598,22 @@ class GlobalMasterTemplateService:
     async def _prepare_template_generation_messages(
         self, prompt, generation_mode="text_only", reference_image=None,
         reference_images=None, reference_pptx=None, prompt_is_ready=False,
+        template_kind="single", outline_text="", image_capability=None,
     ):
         """Share image hosting, PPTX extraction and prompts across both transports."""
+        is_super = normalize_template_kind(template_kind) == TEMPLATE_KIND_SUPER
+
+        def build_prompt(user_prompt, mode_instruction=""):
+            if prompt_is_ready:
+                return user_prompt
+            if is_super:
+                return TemplatePrompts.build_super_template_prompt(
+                    user_prompt,
+                    TemplatePrompts.default_layout_plan(outline_text),
+                    image_capability=image_capability,
+                    mode_instruction=mode_instruction,
+                )
+            return self._build_template_generation_prompt(user_prompt, mode_instruction=mode_instruction)
 
         extra_images: list = []  # slide screenshot images for multimodal AI
 
@@ -618,7 +672,7 @@ class GlobalMasterTemplateService:
         # 构建AI提示词
         if generation_mode == "text_only" or not reference_image:
             # 纯文本生成模式
-            ai_prompt = prompt if prompt_is_ready else self._build_template_generation_prompt(prompt)
+            ai_prompt = build_prompt(prompt)
             messages = [{"role": "user", "content": ai_prompt}]
         else:
             # 多模态生成模式
@@ -645,12 +699,16 @@ class GlobalMasterTemplateService:
                     mode_instruction = """
 请尽量贴近上传图片的风格和版式特征，生成一个通用 1280×720 单页母版。
 """
+            if is_super:
+                mode_instruction = (
+                    f"你收到了 {total_images} 张参考截图。逐张观察配色、字体、版式与装饰，"
+                    "提炼统一的视觉体系；截图中出现的不同页面结构可直接转化为对应版式，"
+                    "其余所需版式按同一视觉语言补齐。"
+                    + ("尽量贴近截图的版式与细节。" if generation_mode == "exact_replica" else "")
+                )
             mode_instruction += "\n" + REFERENCE_ANALYSIS_GUIDE + "\n"
 
-            ai_prompt = prompt if prompt_is_ready else self._build_template_generation_prompt(
-                prompt,
-                mode_instruction=mode_instruction,
-            )
+            ai_prompt = build_prompt(prompt, mode_instruction=mode_instruction)
 
             # 构建多模态消息：图片必须先落到系统图床，避免把 base64 直接发给模型。
             image_data = await self._prompt_safe_image_url_from_reference(reference_image)
@@ -714,7 +772,8 @@ class GlobalMasterTemplateService:
     async def generate_template_with_ai_stream(self, prompt: str, template_name: str, description: str = "",
                                              tags: List[str] = None, generation_mode: str = "text_only",
                                              reference_image: dict = None, prompt_is_ready: bool = False,
-                                             reference_images: List[dict] = None, reference_pptx: dict = None):
+                                             reference_images: List[dict] = None, reference_pptx: dict = None,
+                                             template_kind: str = "single", outline_text: str = ""):
         """Generate a new template using AI with streaming response"""
         from contextlib import aclosing
         from .template_selection_service import TemplateSelectionService
@@ -722,9 +781,13 @@ class GlobalMasterTemplateService:
 
         try:
             yield {'type': 'status', 'message': '正在准备模板和参考资料…'}
+            template_kind = normalize_template_kind(template_kind)
+            image_generator = await self._super_image_generator(template_kind)
             messages = await self._prepare_template_generation_messages(
                 prompt, generation_mode, reference_image, reference_images,
                 reference_pptx, prompt_is_ready,
+                template_kind=template_kind, outline_text=outline_text,
+                image_capability=_image_capability(image_generator),
             )
             provider, template_settings = await self._get_template_role_provider_async()
             if not provider:
@@ -778,6 +841,11 @@ class GlobalMasterTemplateService:
                 result = self._template_generation_result(
                     response.content, prompt, template_name, description, tags,
                 )
+                if template_kind == TEMPLATE_KIND_SUPER:
+                    async def on_status(message):
+                        await emit({'type': 'status', 'message': message})
+
+                    await self._finalize_super_result(result, image_generator, on_status=on_status)
                 yield {'type': 'complete', 'message': '模板生成完成！', **result}
 
             async with aclosing(stream_replies(generate)) as events:
@@ -817,6 +885,13 @@ class GlobalMasterTemplateService:
 
 请直接输出调整后的完整 HTML，使用```html```代码块返回。
 """
+        if is_super_template(current_html):
+            ai_prompt = ai_prompt.replace(
+                "请直接输出调整后的完整 HTML",
+                "这是超级模板（多版式母版组）：保留全部版式及其 data-layout / data-layout-role / "
+                "data-layout-name / data-layout-pages / data-slot 属性、deck-wrapper 与 slide-frame 结构和已有图片链接；"
+                "上面关于单页母版和占位符的要求不适用。用户要求增删版式时照做。\n\n请直接输出调整后的完整 HTML",
+            )
 
         try:
             provider, template_settings = await self._get_template_role_provider_async()

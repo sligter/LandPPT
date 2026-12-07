@@ -10,6 +10,14 @@ from ..prompts.editorial_design import design_rules_for
 from ..prompts.template_prompts import TemplatePrompts
 from ..prompts.prompt_utils import should_include_page_numbers
 from ..video_explainer import is_video_explainer
+from .super_template import (
+    SUPER_TEMPLATE_TAG,
+    TEMPLATE_KIND_SINGLE,
+    TEMPLATE_KIND_SUPER,
+    is_super_template,
+    normalize_template_kind,
+    template_image_generator,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -29,13 +37,19 @@ class TemplateSelectionService:
 
     @staticmethod
     def _build_free_template_payload(template_name: str, html_template: str) -> Dict[str, Any]:
+        is_super = is_super_template(html_template)
+        tags = ["自由模板", "AI生成", "项目专属"] + ([SUPER_TEMPLATE_TAG] if is_super else [])
         return {
             "template_name": template_name,
-            "description": "AI 根据大纲自动生成的项目专属模板",
+            "description": (
+                "AI 根据大纲自动生成的项目专属超级模板（多版式）"
+                if is_super else "AI 根据大纲自动生成的项目专属模板"
+            ),
             "html_template": html_template,
-            "tags": ["自由模板", "AI生成", "项目专属"],
+            "tags": tags,
             "created_by": "ai_free",
             "template_mode": "free",
+            "template_kind": TEMPLATE_KIND_SUPER if is_super else TEMPLATE_KIND_SINGLE,
             "is_project_free_template": True,
         }
 
@@ -48,6 +62,8 @@ class TemplateSelectionService:
         project: Any,
         outline: Dict[str, Any],
         confirmed: Dict[str, Any],
+        template_kind: str = TEMPLATE_KIND_SINGLE,
+        image_capability: Optional[Dict[str, Any]] = None,
     ) -> str:
         """构建自由模板生成提示词，统一复用模板提示词模块，避免重复拼装。"""
         # 补充 project 级字段到 confirmed，使提示词能获取更完整的上下文
@@ -58,6 +74,15 @@ class TemplateSelectionService:
             enriched["description"] = getattr(project, "description", "") or ""
         if is_video_explainer(enriched):
             return TemplatePrompts.build_video_explainer_template_prompt(project, outline, enriched)
+        if template_kind == TEMPLATE_KIND_SUPER:
+            slides = outline.get("slides", []) if isinstance(outline, dict) else []
+            return TemplatePrompts.build_super_template_prompt(
+                TemplatePrompts.build_free_super_template_user_prompt(project, outline, enriched),
+                TemplatePrompts.build_outline_layout_plan(slides),
+                image_capability=image_capability,
+                include_page_numbers=should_include_page_numbers(enriched),
+                design_rules=design_rules_for(enriched),
+            )
         user_prompt = TemplatePrompts.build_free_template_user_prompt(project, outline, enriched)
         return TemplatePrompts.build_template_generation_prompt(
             user_prompt,
@@ -103,6 +128,7 @@ class TemplateSelectionService:
         project_id: str,
         user_id: Optional[int] = None,
         force: bool = False,
+        template_kind: Optional[str] = None,
     ):
         """Stream free-template generation events and persist the final template on success."""
         lock = self._free_template_generation_locks.setdefault(project_id, asyncio.Lock())
@@ -117,6 +143,10 @@ class TemplateSelectionService:
             project_metadata = dict(project.project_metadata or {})
             if project_metadata.get("template_mode") != "free":
                 raise ValueError("Project is not using free template mode")
+
+            kind = normalize_template_kind(template_kind or project_metadata.get("free_template_kind"))
+            if is_video_explainer(project.confirmed_requirements or {}):
+                kind = TEMPLATE_KIND_SINGLE
 
             if force:
                 project_metadata.pop("free_template_html", None)
@@ -147,10 +177,19 @@ class TemplateSelectionService:
             yield {"type": "status", "message": "正在整理项目大纲和需求..."}
             outline = project.outline or {}
             confirmed = project.confirmed_requirements or {}
-            free_prompt = self._build_free_template_prompt(project, outline, confirmed)
-            template_name = f"自由模板-{project_id[:8]}"
+            image_capability = None
+            if kind == TEMPLATE_KIND_SUPER:
+                image_generator = await template_image_generator(user_id or getattr(self, "user_id", None))
+                if image_generator is not None:
+                    image_capability = {**image_generator.describe(), "max_images": image_generator.max_images}
+            free_prompt = self._build_free_template_prompt(
+                project, outline, confirmed,
+                template_kind=kind, image_capability=image_capability,
+            )
+            template_name = f"{'超级模板' if kind == TEMPLATE_KIND_SUPER else '自由模板'}-{project_id[:8]}"
 
             project_metadata["template_mode"] = "free"
+            project_metadata["free_template_kind"] = kind
             project_metadata["free_template_status"] = "generating"
             project_metadata["free_template_confirmed"] = False
             project_metadata.pop("free_template_confirmed_at", None)
@@ -169,9 +208,14 @@ class TemplateSelectionService:
                     tags=["自由模板", "AI生成", "项目专属"],
                     generation_mode="text_only",
                     prompt_is_ready=True,
+                    **({"template_kind": kind} if kind == TEMPLATE_KIND_SUPER else {}),
                 )) as chunks:
                     async for chunk in chunks:
                         chunk_type = (chunk or {}).get("type")
+
+                        if chunk_type == "status" and (chunk or {}).get("message"):
+                            yield {"type": "status", "message": chunk["message"]}
+                            continue
 
                         if chunk_type == "thinking":
                             content = (chunk or {}).get("content") or ""
@@ -340,6 +384,7 @@ class TemplateSelectionService:
         self,
         project_id: str,
         user_id: Optional[int] = None,
+        template_kind: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Switch a project into free-template mode."""
         try:
@@ -348,6 +393,16 @@ class TemplateSelectionService:
                 raise ValueError(f"Project {project_id} not found")
 
             project_metadata = project.project_metadata or {}
+            if template_kind:
+                kind = normalize_template_kind(template_kind)
+                previous_kind = normalize_template_kind(project_metadata.get("free_template_kind"))
+                project_metadata["free_template_kind"] = kind
+                if kind != previous_kind:
+                    # 换了模板类型，旧的自由模板不能直接复用。
+                    for key in ("free_template_html", "free_template_name", "free_template_generated_at",
+                                "free_template_prompt", "free_template_error", "free_template_confirmed_at"):
+                        project_metadata.pop(key, None)
+                    project_metadata["free_template_confirmed"] = False
             has_existing_free_template = bool(
                 isinstance(project_metadata.get("free_template_html"), str)
                 and project_metadata.get("free_template_html", "").strip()

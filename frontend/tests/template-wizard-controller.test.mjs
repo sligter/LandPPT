@@ -73,6 +73,19 @@ test('generation ignores heartbeat comments and parses split UTF8, CRLF and the 
   assert.equal(h.controller.getSnapshot().html, '完整中文母版'); assert.equal(h.controller.getSnapshot().ready, true);
   assert.deepEqual(JSON.parse(h.requests.find(item => item.url.endsWith('/generate')).body), { force: true, stream: true });
 });
+test('super template kind comes from project metadata and is sent until switched back', async t => {
+  const h = setup(t); h.state.metadata = { template_mode: 'free', free_template_kind: 'super' }; await open(h);
+  assert.equal(h.controller.getSnapshot().kind, 'super');
+  let generation = h.controller.generate(true); await until(() => h.streams.length === 1);
+  assert.deepEqual(JSON.parse(h.requests.at(-1).body), { force: true, stream: true, template_kind: 'super' });
+  h.send({ type: 'complete', html_template: NEXT }); await generation;
+  h.controller.setKind('single'); generation = h.controller.generate(true); await until(() => h.streams.length === 2);
+  assert.deepEqual(JSON.parse(h.requests.at(-1).body), { force: true, stream: true, template_kind: 'single' });
+  h.send({ type: 'complete', html_template: HTML }); await generation;
+  generation = h.controller.generate(true); await until(() => h.streams.length === 3);
+  assert.deepEqual(JSON.parse(h.requests.at(-1).body), { force: true, stream: true });
+  h.send({ type: 'complete', html_template: HTML }); await generation;
+});
 test('partial preview cannot be confirmed; completion does not wait for EOF', async t => {
   const h = setup(t); await open(h); const generation = h.controller.generate(true); await until(() => h.streams.length === 1);
   h.send({ type: 'preview', html_template: NEXT }); await until(() => h.controller.getSnapshot().html === NEXT);

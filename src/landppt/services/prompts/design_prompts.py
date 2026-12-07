@@ -99,10 +99,9 @@ class DesignPrompts:
     # -- 图片使用 --
     @staticmethod
     def _build_image_usage_context() -> str:
-        return """
-**图片使用**
-图片服务于内容重点，不喧宾夺主。根据实际用途决定位置、裁切与样式，按需使用蒙版或边框。
-""".strip()
+        from ..image.visual_style import IMAGE_EMBED_GUIDE
+
+        return IMAGE_EMBED_GUIDE
 
     # -- 生成自检 --
     @staticmethod
@@ -471,6 +470,11 @@ composition_brief 的六个字段均为非空字符串：
         design_rules: str = "",
     ) -> str:
         """Both HTML entry points share one contract; legacy genes are a fallback."""
+        from ..template.super_template import build_page_guidance, build_page_template_html
+
+        super_guidance = build_page_guidance(template_html, slide_data, page_number, total_pages)
+        if super_guidance:
+            template_html = build_page_template_html(template_html, slide_data, page_number, total_pages)
         template_context = DesignPrompts._build_template_html_context(template_html)
         locked_zones = DesignPrompts._build_locked_zones_context(
             template_html, page_number, total_pages, slide_type, slide_title)
@@ -502,7 +506,7 @@ composition_brief 的六个字段均为非空字符串：
 
 **模板 HTML 原文**
 {template_context}
-{DesignPrompts._build_template_guidance_context()}
+{super_guidance or DesignPrompts._build_template_guidance_context()}
 
 {design_rules or design_rules_for(None)}
 

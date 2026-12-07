@@ -5,6 +5,7 @@ export type TemplateWizardState = {
   phase: 'idle' | 'loading' | 'generating' | 'adjusting' | 'confirming' | 'ready' | 'error';
   status: string; error: string; notice: string; html: string; draft: string;
   save: boolean; name: string; adjustment: string;
+  kind: 'single' | 'super';
 };
 type Options = { projectId: string; topic?: string; templateMode?: string; unattended?: boolean };
 type Environment = {
@@ -23,8 +24,10 @@ export function createTemplateWizardController(options: Options, environment: En
   const api = `/api/projects/${encodeURIComponent(options.projectId)}`;
   const clock = { request: 15000, ai: 300000, streamIdle: 120000, ...environment.timings };
   const listeners = new Set<(value: TemplateWizardState) => void>();
-  let state: TemplateWizardState = { open: false, busy: false, ready: false, blocked: false, phase: 'idle', status: '', error: '', notice: '', html: '', draft: '', save: false, name: '', adjustment: '' };
+  let state: TemplateWizardState = { open: false, busy: false, ready: false, blocked: false, phase: 'idle', status: '', error: '', notice: '', html: '', draft: '', save: false, name: '', adjustment: '', kind: 'single' };
   let active = false, job: Job | null = null, serverHtml = '', uncertain = false;
+  let serverKind: TemplateWizardState['kind'] = 'single';
+  const kindOf = (value: unknown): TemplateWizardState['kind'] => value === 'super' ? 'super' : 'single';
   let confirmationIntent: { html: string; save: boolean; name: string } | null = null;
   let confirmedIntent = false;
   let pending: { resolve(value: boolean): void; detach(): void } | null = null;
@@ -97,7 +100,7 @@ export function createTemplateWizardController(options: Options, environment: En
       if (item?.type === 'complete') {
         const template = item.template || item;
         if (!validHtml(template.html_template)) { uncertain = false; throw new Error('模板生成结束，但未收到有效模板。'); }
-        uncertain = false; complete = true; accept(template.html_template, template.template_name);
+        uncertain = false; complete = true; serverKind = state.kind; accept(template.html_template, template.template_name);
       }
     }
     try {
@@ -128,7 +131,7 @@ export function createTemplateWizardController(options: Options, environment: En
       }
       uncertain = true; publish({ ready: false, notice: '', status: '正在生成模板…' });
       const response = await bounded(fetcher(`${api}/free-template/generate`, { method: 'POST', credentials: 'same-origin', signal: value.abort.signal,
-        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify({ force, stream: true }),
+        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify({ force, stream: true, ...(state.kind !== 'single' || serverKind !== 'single' ? { template_kind: state.kind } : {}) }),
       }), value, clock.request);
       if (!current(value)) return;
       if (!response.ok) {
@@ -146,6 +149,7 @@ export function createTemplateWizardController(options: Options, environment: En
     try {
       const result = await request(`${api}/free-template`, value);
       if (!current(value)) return;
+      if (result.template_kind) { serverKind = kindOf(result.template_kind); if (!state.ready) publish({ kind: serverKind }); }
       if (confirmationIntent && result.confirmed && result.template?.html_template === confirmationIntent.html && (!confirmationIntent.save || result.saved_template_id)) { uncertain = false; confirmedIntent = true; }
       if (result.status === 'generating') { publish({ ready: false, status: '后台模板正在生成，请稍后检查结果。', notice: '检查只读取结果，不会重新生成模板。' }); return; }
       if (validHtml(result.template?.html_template)) accept(result.template.html_template, result.template.template_name, true);
@@ -203,6 +207,7 @@ export function createTemplateWizardController(options: Options, environment: En
       if (metadata.template_mode === 'package' || metadata.generation_mode === 'package') return true;
       const free = metadata.template_mode === 'free';
       if (free) {
+        serverKind = kindOf(metadata.free_template_kind); if (!state.busy) publish({ kind: serverKind });
         if (metadata.free_template_confirmed && (!state.draft || state.draft === serverHtml) && !uncertain) return true;
         publish({ open: true });
         const answer = new Promise<boolean>(resolve => { pending = { resolve, detach: () => signal.removeEventListener('abort', abort) }; });
@@ -228,6 +233,7 @@ export function createTemplateWizardController(options: Options, environment: En
     setAdjustment(adjustment: string) { if (!state.busy) publish({ adjustment }); },
     setSave(save: boolean) { if (!state.busy) publish({ save, name: state.name || `自由模板-${(options.topic || 'PPT').slice(0, 20)}-${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}` }); },
     setName(name: string) { if (!state.busy) publish({ name }); },
+    setKind(kind: TemplateWizardState['kind']) { if (!state.busy) publish({ kind: kindOf(kind) }); },
     dispose() { cancel(); active = false; releaseJob(); listeners.clear(); },
   };
 }

@@ -1110,7 +1110,9 @@ async def select_global_template_for_project(
         user_ppt_service = get_ppt_service_for_user(user.id)
 
         if request.template_mode == "free":
-            result = await user_ppt_service.select_free_template_for_project(project_id, user_id=user.id)
+            result = await user_ppt_service.select_free_template_for_project(
+                project_id, user_id=user.id, template_kind=request.free_template_kind,
+            )
         else:
             # "default" 和未指定都等价于 selected_template_id=None（由后端选择默认模板）
             template_id = None if request.template_mode == "default" else request.selected_template_id
