@@ -21,6 +21,7 @@ from pptx.enum.shapes import MSO_SHAPE_TYPE
 from pptx.oxml.ns import qn
 from pydantic import Field
 
+from .pptx_fonts import authored_font
 from .pptx_render import render_input, render_pdf
 from .schemas import (
     ContentBlock,
@@ -454,15 +455,9 @@ def _paragraph_candidates(shape, emu, transform, spans, prs, page, warnings):
                 "text": text,
                 "box": [x, y, w, h],
                 "font_size": font_size,
-                "font": (
-                    main["font"]
-                    if fallback
-                    else paragraph.font.name
-                    or next(
-                        (r.font.name for r in paragraph.runs if r.font.name),
-                        main["font"],
-                    )
-                ),
+                # Authored faces (with East Asian and theme fonts) beat PDF
+                # names, which the renderer may already have substituted.
+                "font": authored_font(shape, paragraph) or main["font"],
                 "color": f"#{main['color']:06x}",
                 "bold": bool(main["flags"] & 16),
                 "align": align,

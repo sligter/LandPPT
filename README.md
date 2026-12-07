@@ -188,8 +188,9 @@ LandPPT 将「写大纲 → 做版式 → 配图 → 写讲稿 → 导出」整�
 | 深度研究 | `TAVILY_API_KEY` 或 SearXNG | 可选 |
 | 网络 / AI 配图 | 对应图库或生图 Key + `ENABLE_IMAGE_SERVICE=true` | 可选，默认关闭 |
 | 从 PPTX 创建模板包 | 独立 LibreOffice 渲染器 + 模板生成模型 | Compose 已包含渲染器；视觉复刻需要支持图片输入的模型 |
-| **标准可编辑 PPTX** | **`APRYSE_LICENSE_KEY`（商业许可）** | **可选但导出可编辑 PPTX 时必需** |
-| 图片型 PPTX | 无 Apryse | 保真高，页内元素通常不可再编辑 |
+| 可编辑 PPTX | 无（浏览器内转换） | 内置；HTML 页为客户端导出，SVG 页可导出原生对象或矢量 |
+| 图片型 PPTX | 无 | 保真高，页内元素通常不可再编辑 |
+| 标准 PPTX（旧方式） | `APRYSE_LICENSE_KEY`（商业许可） | 可选，默认关闭 |
 | 讲解视频 | `ffmpeg`；可选 ComfyUI TTS | 可选 |
 | 生产多用户 / 后台任务 | PostgreSQL + Valkey + MinIO + Worker | 推荐 Compose 一键起 |
 
@@ -377,7 +378,7 @@ uv run --extra dev pytest tests/test_app_ui.py tests/test_antd_ui.py tests/test_
 - 生成演讲稿（DOCX / Markdown / PPT 备注）  
 - 逐页讲解音频：Edge-TTS 或 ComfyUI Qwen3-TD（可上传参考音频）  
 - 导出讲解视频（MP4，1080p，30/60fps，可选字幕）  
-- 导出 PDF、HTML、**标准 PPTX**、**图片型 PPTX**、讲稿等  
+- 导出 PDF、HTML、**可编辑 PPTX**（浏览器内转换）、**图片型 PPTX**、讲稿等  
 - 一键公开分享（分享页支持讲解音频与字幕）  
 
 ### 5. 快速模式与模板包
@@ -456,8 +457,8 @@ PIXABAY_API_KEY=...
 UNSPLASH_ACCESS_KEY=...
 SILICONFLOW_API_KEY=...
 
-# 标准可编辑 PPTX（商业许可）
-APRYSE_LICENSE_KEY=...
+# 可选：旧版标准 PPTX 导出（商业许可，可编辑 PPTX 不需要）
+# APRYSE_LICENSE_KEY=...
 
 # 讲解 TTS（可选 ComfyUI）
 # COMFYUI_BASE_URL=http://127.0.0.1:8188
@@ -471,7 +472,7 @@ APRYSE_LICENSE_KEY=...
 
 **补充说明：**
 
-- **标准 PPTX** 依赖 `APRYSE_LICENSE_KEY`；**图片型 PPTX**（`/api/projects/{project_id}/export/pptx-images`）不依赖 Apryse，更适合复杂 CSS/图标保真。  
+- **可编辑 PPTX** 在浏览器内转换，无需额外配置。**图片型 PPTX**（`/api/projects/{project_id}/export/pptx-images`）由服务端截图，更适合复杂 CSS/图标保真。旧版 Apryse 标准导出仅在启用并填写 `APRYSE_LICENSE_KEY` 后显示。  
 - 反向代理后图片仍指向 `localhost` 时，请在 Web「应用配置」中设置正确的 **BASE_URL**，详见 [docs/base_url_configuration.md](docs/base_url_configuration.md)。  
 - 使用 Fish Audio 生成讲解音频时，在「生成参数 → TTS 语音合成 → Fish Audio」填写 API Key，再在编辑器的讲解工具或无人值守设置中选择 **Fish Audio**。默认模型为 `s2.1-pro-free`，音色 ID 可留空。服务端也可以通过 `FISH_AUDIO_API_KEY`、`FISH_AUDIO_MODEL_ID` 和 `FISH_AUDIO_REFERENCE_ID` 提供默认配置。[Fish Audio API 文档](https://docs.fish.audio/api-reference/endpoint/openapi-v1/text-to-speech)
 - 讲解视频需要本机 / 容器内可用的 `ffmpeg`。  
@@ -508,12 +509,15 @@ OpenAI GPT（及兼容接口）、Anthropic Claude、Google Gemini、Azure OpenA
 
 支持。可用 Docker 或源码安装；推理侧可接 Ollama，无需外部大模型 API（研究 / 网络配图等能力仍可能需要外网）。
 
-### Q: 标准 PPTX 和图片型 PPTX 怎么选？
+### Q: PPTX 导出方式怎么选？
 
-| 类型 | 依赖 | 特点 |
+| 类型 | 适用页面 | 特点 |
 |------|------|------|
-| 标准 PPTX | `APRYSE_LICENSE_KEY` | 适合继续在 PowerPoint 中编辑 |
-| 图片型 PPTX | 无 Apryse | 复杂版式保真更好，页内元素通常不可编辑 |
+| 客户端导出 PPTX（Beta） | HTML 页 | 浏览器内转换，文字和支持的图形可单独编辑 |
+| SVG 原生对象 PPTX | SVG 页 | 文字和图形转为 PowerPoint 对象 |
+| SVG 矢量保真 PPTX | SVG 页 | 每页一个完整 SVG 图层，保真更高 |
+| 图片型 PPTX | 全部 | 复杂版式保真最好，页内元素不可编辑 |
+| 标准 PPTX（旧方式） | HTML 页 | 需管理员启用并配置 `APRYSE_LICENSE_KEY` |
 
 ### Q: 快速模式需要单独配置 Jev 吗？
 
@@ -559,7 +563,7 @@ OpenAI GPT（及兼容接口）、Anthropic Claude、Google Gemini、Azure OpenA
 
 本项目采用 [Apache License 2.0](LICENSE)。
 
-> 导出标准 PPTX 所依赖的 Apryse 等第三方组件，遵循其各自许可条款；使用前请自行确认合规。
+> 可选的 Apryse 标准 PPTX 导出遵循其自身许可条款；启用前请自行确认合规。
 
 ---
 

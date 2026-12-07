@@ -302,7 +302,8 @@ def test_missing_pdf_style_uses_authored_run_style_and_keeps_candidate():
     body = next(c for c in candidates if c["text"] == "Body content 1")
     assert body["style_source"] == "pptx-default"
     assert body["font_size"] == pytest.approx(20)
-    assert body["font"] == "Arial" and body["bold"]
+    # Undeclared East Asian text inherits the theme face, as in PowerPoint.
+    assert body["font"] == "Arial,宋体" and body["bold"]
     assert body["color"] == "#0a141e" and body["align"] == "right"
     assert any("继续解析" in warning for warning in warnings)
 
@@ -325,7 +326,8 @@ def test_missing_inherited_style_and_theme_rgb_have_safe_defaults():
     first = next(c for c in candidates if c["text"] == paragraph.text)
     second = next(c for c in candidates if c["text"] == second.text)
     assert first["font_size"] == pytest.approx(18)
-    assert first["font"] == "Noto Sans CJK SC"
+    # No authored face anywhere: the theme minor fonts, not a hardcoded default.
+    assert first["font"] == "Calibri,宋体"
     assert first["color"] == "#182f36" and first["align"] == "left"
     assert second["box"][1] > first["box"][1]
 

@@ -19,7 +19,7 @@ from ...core.config import ai_config
 from ...database.service import DatabaseService
 from ...database.database import AsyncSessionLocal
 from ..prompts.system_prompts import SystemPrompts
-from ..prompts.template_prompts import TemplatePrompts
+from ..prompts.template_prompts import REFERENCE_ANALYSIS_GUIDE, TemplatePrompts
 from ..prompt_asset_service import materialize_base64_image_data_urls_for_prompt
 
 # Configure logger for this module
@@ -645,6 +645,7 @@ class GlobalMasterTemplateService:
                     mode_instruction = """
 请尽量贴近上传图片的风格和版式特征，生成一个通用 1280×720 单页母版。
 """
+            mode_instruction += "\n" + REFERENCE_ANALYSIS_GUIDE + "\n"
 
             ai_prompt = prompt if prompt_is_ready else self._build_template_generation_prompt(
                 prompt,

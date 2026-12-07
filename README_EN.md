@@ -184,8 +184,9 @@ Separate **minimum runnable** from **full feature set** so you are not surprised
 | Deep research | `TAVILY_API_KEY` or SearXNG | Optional |
 | Web / AI images | Gallery or image-gen keys + `ENABLE_IMAGE_SERVICE=true` | Optional (off by default) |
 | Create template packages from PPTX | Separate LibreOffice renderer + template generation model | Included in Compose; visual reconstruction needs an image-capable model |
-| **Standard editable PPTX** | **`APRYSE_LICENSE_KEY` (commercial)** | **Optional, but required for editable PPTX** |
-| Image-based PPTX | No Apryse | Higher visual fidelity; in-slide elements usually not editable |
+| Editable PPTX | None (converted in the browser) | Built in; client export for HTML slides, native objects or vector for SVG slides |
+| Image-based PPTX | None | Higher visual fidelity; in-slide elements usually not editable |
+| Standard PPTX (legacy) | `APRYSE_LICENSE_KEY` (commercial) | Optional, off by default |
 | Narration video | `ffmpeg`; optional ComfyUI TTS | Optional |
 | Multi-user / background jobs | PostgreSQL + Valkey + MinIO + Worker | Prefer Compose |
 
@@ -371,7 +372,7 @@ In the settings UI or `.env`:
 - Speech scripts (DOCX / Markdown / PPT notes)  
 - Per-slide narration: Edge-TTS or ComfyUI Qwen3-TD (reference audio supported)  
 - Narrated MP4 (1080p, 30/60fps, optional subtitles)  
-- Export PDF, HTML, **standard PPTX**, **image-based PPTX**, scripts, etc.  
+- Export PDF, HTML, **editable PPTX** (converted in the browser), **image-based PPTX**, scripts, etc.  
 - One-click public share (share page plays narration and subtitles)  
 
 ### 5. Quick mode & template packages
@@ -450,8 +451,8 @@ PIXABAY_API_KEY=...
 UNSPLASH_ACCESS_KEY=...
 SILICONFLOW_API_KEY=...
 
-# Standard editable PPTX (commercial license)
-APRYSE_LICENSE_KEY=...
+# Optional: legacy standard PPTX export (commercial; not needed for editable PPTX)
+# APRYSE_LICENSE_KEY=...
 
 # Optional ComfyUI TTS
 # COMFYUI_BASE_URL=http://127.0.0.1:8188
@@ -465,7 +466,7 @@ APRYSE_LICENSE_KEY=...
 
 **Notes:**
 
-- **Standard PPTX** needs `APRYSE_LICENSE_KEY`. **Image-based PPTX** (`/api/projects/{project_id}/export/pptx-images`) does not; better for complex CSS/icons.  
+- **Editable PPTX** is converted in the browser and needs no setup. **Image-based PPTX** (`/api/projects/{project_id}/export/pptx-images`) uses server screenshots; better for complex CSS/icons. The legacy Apryse standard export appears only when enabled with `APRYSE_LICENSE_KEY`.  
 - If images still point at `localhost` behind a reverse proxy, set **BASE_URL** in Web “Application Configuration”. See [docs/base_url_configuration.md](docs/base_url_configuration.md).  
 - Narration video requires `ffmpeg` on the host/container.  
 
@@ -501,12 +502,15 @@ Configure `TAVILY_API_KEY` or a SearXNG instance, then enable research when crea
 
 Yes—Docker or source install. Point inference at Ollama if you want no external LLM APIs (research / web images may still need network).
 
-### Q: Standard PPTX vs image-based PPTX?
+### Q: Which PPTX export should I use?
 
-| Type | Dependency | Best for |
-|------|------------|----------|
-| Standard PPTX | `APRYSE_LICENSE_KEY` | Further editing in PowerPoint |
-| Image-based PPTX | No Apryse | Visual fidelity of complex layouts; elements usually not editable |
+| Type | Slides | Notes |
+|------|------|------|
+| Client PPTX (Beta) | HTML | Converted in the browser; text and supported shapes stay editable |
+| SVG native-object PPTX | SVG | Text and shapes become PowerPoint objects |
+| SVG vector PPTX | SVG | One full SVG layer per slide; higher fidelity |
+| Image-based PPTX | All | Best fidelity for complex layouts; not editable |
+| Standard PPTX (legacy) | HTML | Admin must enable it and set `APRYSE_LICENSE_KEY` |
 
 ### Q: Does quick mode require Jev?
 
@@ -552,7 +556,7 @@ Bugs & ideas: [Issues](https://github.com/sligter/LandPPT/issues)
 
 Licensed under the [Apache License 2.0](LICENSE).
 
-> Third-party components such as Apryse (used for standard PPTX export) have their own terms—ensure compliance before use.
+> The optional Apryse standard PPTX export has its own license terms—ensure compliance before enabling it.
 
 ---
 

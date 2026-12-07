@@ -12,6 +12,19 @@ from .editorial_design import CREATIVE_DESIGN_PRINCIPLES, design_rules_for, styl
 from .system_prompts import SystemPrompts
 from .prompt_utils import apply_page_number_prompt_filter
 
+# How to read a reference slide before drawing a master from it. Distilled from
+# the MIT-licensed ref-to-pptx skill (references/reference-analysis.md).
+REFERENCE_ANALYSIS_GUIDE = """**拆解参考图**
+- 只分析幻灯片本身：照片或样机截图先找出真实页面边界，忽略设备外框、透视、桌面和投影。
+- 版心与对齐：内容有效边界、页边距、标题起线、栏缝，哪些元素有意出血或越界。
+- 字体层级：标题、正文、注释的字号比例、字重、行距和对齐，以及字体气质（衬线、无衬线、手写等）。
+- 配色角色：底色、正文色、主色、强调色分别用在哪里，不只记色值。
+- 背景与图片：底面是纯色、渐变、纹理、光斑还是照片；渐变或压暗的方向和范围；图片的裁幅、蒙版、叠色；文字落在哪片安静区域。
+- 密度与留白：哪里密、哪里有意留空，留白用来分组、衬托主体还是让视线停顿。
+- 重复线索：标题位置、装饰母题、分隔线、页码和章节标记。
+- 分三类处理：固定线索（如左上标题、细横线、两种字重）沿用；可调项（栏数、图片数量、模块方向）随新内容变化；原稿身份内容（Logo、人名、机构名、具体文案、数据、内容照片）不描摹不照抄，系统已提供的图片资源 URL 可按说明引用。
+- 多张参考时，比较同一角色在不同页的处理，提炼共同规律；只有一张时，重复规律只是推断，母版要能容纳更长或更短的新内容。"""
+
 
 class TemplatePrompts:
     """模板生成提示词构建器。"""

@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from landppt.api import global_master_template_api as api
 from landppt.ai.base import AIProvider
 from landppt.services.prompts.editorial_design import CREATIVE_DESIGN_PRINCIPLES, EDITORIAL_DESIGN_RULES
+from landppt.services.prompts.template_prompts import REFERENCE_ANALYSIS_GUIDE
 from landppt.services.template.global_master_template_service import (
     GlobalMasterTemplateService,
 )
@@ -110,6 +111,8 @@ async def test_model_chunks_and_preview_arrive_before_completion_for_all_modes(
     )
     assert prompt.count(CREATIVE_DESIGN_PRINCIPLES) == 1
     assert EDITORIAL_DESIGN_RULES not in prompt
+    # Every reference-image path (incl. PPTX screenshots) gets the analysis checklist.
+    assert prompt.count(REFERENCE_ANALYSIS_GUIDE) == (0 if mode == "text_only" else 1)
     images = [part.image_url["url"] for part in content if hasattr(part, "image_url")]
     assert len(images) == (0 if mode == "text_only" else 2)
     assert all(url.startswith("https://assets.test/") for url in images)

@@ -339,6 +339,7 @@ async def reconstruct_layout(component, error, reference_url, service):
         "所有 slots 使用 component.slots 的 node_id，必须恰好覆盖全部节点 ID，不能增删绑定。"
         "不能丢失任何已确认正文，不在 SVG 内写死原稿文字；所有 text 节点均为空的槽位。"
         "保持同组的小标题与正文接近，内容按原稿顺序阅读。"
+        "重排时保留原图的对齐轴（标题起线、栏缝、卡片边线）：同组元素共用起线，原图并列的模块仍共边对齐、间距一致。"
         "画布 1280×720，x/y 均为框左上角，width/height 是框的尺寸。"
         "font_size 是字号，color 是六位十六进制色值，align/valign 设置对齐。"
         "字体至少18px，标题至少容纳6个中文字，正文和副标题至少8字，小标题至少2字。"
