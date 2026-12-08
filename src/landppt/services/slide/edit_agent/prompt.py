@@ -78,7 +78,7 @@ def build_initial_context(
     context: SlideEditAgentContext,
     draft: SlideDraft,
     *,
-    max_iterations: int,
+    max_iterations: Optional[int],
     image_generator: Optional["AgentImageGenerator"] = None,
 ) -> Dict[str, Any]:
     request = context.request
@@ -91,10 +91,11 @@ def build_initial_context(
         "slide_title": context.slide_data.get("title"),
         "slide_outline": context.slide_outline,
         "edit_mode": context.mode,
-        "max_iterations": max_iterations,
         "conversation_history": conversation_history_context(request),
         "vision": vision_context(request),
     }
+    if max_iterations:
+        payload["max_iterations"] = max_iterations
     if image_generator is not None:
         payload["image_generation"] = image_generator.describe()
 
@@ -121,7 +122,7 @@ def build_initial_user_message(
     context: SlideEditAgentContext,
     draft: SlideDraft,
     *,
-    max_iterations: int,
+    max_iterations: Optional[int],
     image_generator: Optional["AgentImageGenerator"] = None,
 ) -> str:
     payload = build_initial_context(
@@ -227,7 +228,7 @@ def build_messages(
     draft: SlideDraft,
     *,
     protocol: ToolProtocol,
-    max_iterations: int,
+    max_iterations: Optional[int],
     image_generator: Optional["AgentImageGenerator"] = None,
 ) -> List[Any]:
     from .protocol import _message

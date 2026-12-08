@@ -245,12 +245,13 @@ def test_text_mentioning_script_tag_is_not_executable_code():
     assert result.valid
 
 
-def test_coerce_agent_max_iterations_defaults_and_clamps():
-    assert coerce_agent_max_iterations(None) == 12
+def test_coerce_agent_max_iterations_is_unlimited_by_default():
+    assert coerce_agent_max_iterations(None) is None
+    assert coerce_agent_max_iterations(0) is None
+    assert coerce_agent_max_iterations("bad") is None
     assert coerce_agent_max_iterations(1) == 2
     assert coerce_agent_max_iterations(8) == 8
-    assert coerce_agent_max_iterations(999) == 100
-    assert coerce_agent_max_iterations("bad") == 12
+    assert coerce_agent_max_iterations(999) == 999
 
 
 # ---------------------------------------------------------------------------
@@ -717,8 +718,15 @@ def test_prompt_omits_data_urls_from_the_text_payload():
 # ---------------------------------------------------------------------------
 
 
-def _response(content="", tool_calls=None):
-    return AIResponse(content=content, model="fake", usage={}, tool_calls=tool_calls or [])
+def _response(content="", tool_calls=None, reasoning="", reasoning_blocks=None, usage=None):
+    return AIResponse(
+        content=content,
+        model="fake",
+        usage=usage or {},
+        tool_calls=tool_calls or [],
+        reasoning=reasoning,
+        reasoning_blocks=reasoning_blocks or [],
+    )
 
 
 def _native_call(call_id, name, arguments):
@@ -789,12 +797,15 @@ async def test_agent_runs_native_tool_calls_and_returns_a_proposal():
 
     assert service.calls[0]["tool_choice"] == "auto"
     assert len(service.calls[0]["tools"]) == len(SlideEditToolbox.tool_names())
-    assert [event["type"] for event in events][:4] == [
+    assert [event["type"] for event in events][:5] == [
         "run_started",
         "turn_started",
-        "thinking",
+        "context",
+        "assistant_message",
         "tool_started",
     ]
+    # Narration between tool calls is not reasoning; no thinking without provider reasoning.
+    assert not [event for event in events if event["type"] == "thinking"]
     assert [event["seq"] for event in events] == list(range(1, len(events) + 1))
     assert all(event["runId"] == result.run_id for event in events)
 
@@ -1061,3 +1072,64 @@ async def test_tool_results_are_fed_back_as_tool_role_messages():
     tool_message = service.calls[-1]["messages"][-1]
     assert tool_message.tool_call_id == "c1"
     assert json.loads(tool_message.content)["tool"] == "read_slide"
+
+
+@pytest.mark.asyncio
+async def test_agent_emits_provider_reasoning_and_replays_reasoning_blocks():
+    blocks = [{"type": "thinking", "thinking": "plan", "signature": "sig"}]
+    service = _ScriptedPPTService(
+        [
+            _response("", [_native_call("c1", "find_elements", {"selector": "h1"})],
+                      reasoning="Find the title first.", reasoning_blocks=blocks),
+            _response("Done.", reasoning="Nothing else to change."),
+        ]
+    )
+
+    result, events = await _run(service, _request())
+
+    thoughts = [event["text"] for event in events if event["type"] == "thinking"]
+    assert thoughts == ["Find the title first.", "Nothing else to change."]
+    assistant = next(m for m in service.calls[1]["messages"] if m.role.value == "assistant")
+    assert assistant.reasoning_blocks == blocks
+    assert result.summary == "Done."
+
+
+@pytest.mark.asyncio
+async def test_agent_has_no_turn_limit_by_default():
+    script = [
+        _response("", [_native_call(f"c{i}", "find_elements", {"selector": "h1"})])
+        for i in range(30)
+    ] + [_response("Finished after many turns.")]
+    service = _ScriptedPPTService(script)
+
+    result, _ = await _run(service, _request())
+
+    assert result.status == "completed"
+    assert result.iterations_used == 31
+
+
+@pytest.mark.asyncio
+async def test_agent_compacts_context_past_threshold_and_reports_usage():
+    script = [
+        _response("", [_native_call(f"c{i}", "read_slide", {"include_html": True})])
+        for i in range(12)
+    ] + [_response("Done.")]
+    service = _ScriptedPPTService(script)
+    long_html = BASE_HTML.replace("</h1>", "</h1><p>" + "页面正文" * 300 + "</p>", 1)
+
+    result, events = await _run(
+        service,
+        _request(slideContent=long_html, contextWindow=8000, compactThreshold=0.5),
+    )
+
+    assert result.status == "completed"
+    contexts = [event for event in events if event["type"] == "context"]
+    assert contexts and contexts[-1]["windowTokens"] == 8000
+    assert any("compaction" in event for event in contexts)
+    assert contexts[-1]["compactions"] >= 1
+    # The task message is never compacted away.
+    last_messages = service.calls[-1]["messages"]
+    assert any(
+        m.role.value == "user" and "Make the title shorter" in str(m.content)
+        for m in last_messages
+    )

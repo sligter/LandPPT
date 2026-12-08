@@ -121,6 +121,29 @@ async def test_preview_does_not_save_then_apply_is_atomic_and_idempotent(agent):
 
 
 @pytest.mark.asyncio
+async def test_page_preview_returns_current_and_proposed_html_without_saving(agent):
+    task_id = await start(agent)
+    draft = await proposal(agent, task_id)
+    # Status polling stays light: no page HTML there.
+    assert "html_content" not in str((await agent.client.get(URL)).json())
+
+    response = await agent.client.get(f"{URL}/{task_id}/preview/0")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["before"] == "unchanged canvas"
+    assert body["after"] == draft["pages"][0]["html_content"]
+    assert body["applied"] is False
+    assert (await agent.client.get(f"{URL}/{task_id}/preview/99")).status_code == 404
+    async with agent.factory() as session:
+        assert (
+            await session.scalar(select(SlideData).where(SlideData.slide_index == 0))
+        ).html_content == "unchanged canvas"
+
+    agent.user.id = 99
+    assert (await agent.client.get(f"{URL}/{task_id}/preview/0")).status_code == 404
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("endpoint", ["", "/apply", "/cancel"])
 async def test_foreign_owner_and_admin_cannot_read_or_operate(agent, endpoint):
     task_id = await start(agent)
@@ -240,7 +263,7 @@ async def test_invalid_scope_rejected_without_dispatch(agent, body):
 async def test_real_tool_loop_uses_owned_context_and_never_writes_artwork(
     agent, monkeypatch, tool
 ):
-    task_id = await start(agent)
+    task_id = await start(agent, context_window=64000)
     charges, calls, progress = [], [], []
 
     async def check(*args, **kwargs):
@@ -256,6 +279,7 @@ async def test_real_tool_loop_uses_owned_context_and_never_writes_artwork(
 
         async def _chat_completion_for_role(self, role, **kwargs):
             calls.append(kwargs)
+            await kwargs["on_reasoning"]("先确认")  # streamed, then replaced by the final text
             action = {
                 "tool": tool,
                 "summary": "项目检查完成",
@@ -268,9 +292,21 @@ async def test_real_tool_loop_uses_owned_context_and_never_writes_artwork(
                 action.update(tool="edit_pages", indices=[2])
             import json
 
-            return AIResponse(content=json.dumps(action), model="test", usage={})
+            return AIResponse(
+                content=json.dumps(action),
+                model="test",
+                usage={"prompt_tokens": 900},
+                reasoning="先确认范围",
+            )
 
-    async def run_slide(self, request, ppt):
+    async def run_slide(self, request, ppt, event_callback=None):
+        assert request.maxIterations is None  # no turn limit
+        assert request.contextWindow == 64000
+        await event_callback({"type": "thinking_delta", "text": "定位"})
+        await event_callback({"type": "thinking", "text": "定位标题"})
+        await event_callback({"type": "assistant_message", "text": "先改标题"})
+        await event_callback({"type": "context", "usedTokens": 3000, "windowTokens": 64000,
+                              "percent": 4.7, "compactions": 0})
         return SimpleNamespace(
             status="completed",
             iterations_used=2,
@@ -308,8 +344,20 @@ async def test_real_tool_loop_uses_owned_context_and_never_writes_artwork(
         assert len(charges) == (
             3 if tool == "edit_pages" else 2 if tool == "read_pages" else 1
         )
+        # The provider's reasoning is shown, not a self-reported field.
+        assert {"type": "thought", "text": "先确认范围"} in result["steps"]
+        assert not [s for s in result["steps"] if isinstance(s, dict) and s.get("live")]
+        assert result["context"]["windowTokens"] == 64000
         if tool == "edit_pages":
             assert len(result["pages"]) == 2
+            traces = [s for s in result["steps"] if isinstance(s, dict) and "page" in s]
+            assert traces == [
+                {"type": "thought", "text": "定位标题", "page": 0},
+                {"type": "message", "text": "先改标题", "page": 0},
+                {"type": "thought", "text": "定位标题", "page": 1},
+                {"type": "message", "text": "先改标题", "page": 1},
+            ]
+            assert set(result["context"]["pages"]) == {"0", "1"}
         if tool == "open_workspace":
             assert result["link"] == "/projects/document-test/edit"
     async with agent.factory() as session:

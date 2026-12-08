@@ -21,6 +21,9 @@ from .events import (
     RUN_FINISHED,
     RUN_STARTED,
     THINKING,
+    THINKING_DELTA,
+    ASSISTANT_MESSAGE,
+    CONTEXT,
     TOOL_FINISHED,
     TOOL_STARTED,
     TURN_STARTED,
@@ -48,7 +51,6 @@ from .protocol import (
 from .runs import AgentRunHandle, AgentRunRegistry, agent_run_registry
 from .schema import (
     AGENT_DEFAULT_ITERATIONS,
-    AGENT_MAX_ITERATIONS,
     AGENT_MIN_ITERATIONS,
     SlideEditAgentApplyRequest,
     SlideEditAgentCancelRequest,
@@ -62,7 +64,6 @@ from .tools import TOOL_SPECS, SlideEditToolbox, ToolResult, ToolSpec
 
 __all__ = [
     "AGENT_DEFAULT_ITERATIONS",
-    "AGENT_MAX_ITERATIONS",
     "AGENT_MIN_ITERATIONS",
     "AgentEventEmitter",
     "AgentRunHandle",
@@ -88,6 +89,9 @@ __all__ = [
     "SlideEditToolbox",
     "SlideEditValidationResult",
     "THINKING",
+    "THINKING_DELTA",
+    "ASSISTANT_MESSAGE",
+    "CONTEXT",
     "TOOL_FINISHED",
     "TOOL_SPECS",
     "TOOL_STARTED",

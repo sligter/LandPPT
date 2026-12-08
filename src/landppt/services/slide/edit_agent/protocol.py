@@ -20,6 +20,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
+from .context import ContextManager
+
 ChatFn = Callable[..., Awaitable[Any]]
 
 #: provider 参数被拒绝的典型报错片段。只用于一次性兜底降级。
@@ -62,6 +64,10 @@ class AgentTurn:
     malformed: bool = False
     #: NATIVE 下模型明显没看到工具定义（自己编了 JSON action），需要降级。
     looks_tool_blind: bool = False
+    #: provider 返回的真实推理内容（思考），没有就为空。
+    reasoning: str = ""
+    #: provider 原生推理块，工具调用轮次需要原样回放。
+    reasoning_blocks: List[Dict[str, Any]] = field(default_factory=list)
 
 
 def extract_json_payload(text: str) -> Optional[Dict[str, Any]]:
@@ -141,13 +147,28 @@ tool_protocol_registry = ToolProtocolRegistry()
 class ProtocolAdapter(ABC):
     protocol: ToolProtocol
 
-    def __init__(self, chat: ChatFn, messages: List[Any]):
+    def __init__(self, chat: ChatFn, messages: List[Any], context: Optional[ContextManager] = None):
         self._chat = chat
         self.messages: List[Any] = list(messages)
+        self.context = context or ContextManager()
+        #: 最近一次调用前的压缩报告；没压缩为 None。
+        self.last_compaction: Optional[Dict[str, Any]] = None
+        #: 可选：接收推理流式片段的回调（provider 支持时才会被调用）。
+        self.on_reasoning: Optional[Callable[[str], Awaitable[None]]] = None
 
     @abstractmethod
     async def next_turn(self) -> AgentTurn:
         ...
+
+    async def _call(self, **kwargs: Any) -> Any:
+        """Compact history if needed, call the model, then calibrate token estimates."""
+        self.last_compaction = self.context.prepare(self.messages)
+        estimated = self.context.last_estimate
+        if self.on_reasoning is not None:
+            kwargs["on_reasoning"] = self.on_reasoning
+        response = await self._chat(messages=self.messages, **kwargs)
+        self.context.observe_usage(getattr(response, "usage", None), estimated)
+        return response
 
     @abstractmethod
     def record_turn(self, turn: AgentTurn) -> None:
@@ -164,14 +185,19 @@ class ProtocolAdapter(ABC):
 class NativeToolProtocolAdapter(ProtocolAdapter):
     protocol = ToolProtocol.NATIVE
 
-    def __init__(self, chat: ChatFn, messages: List[Any], tools: List[Dict[str, Any]]):
-        super().__init__(chat, messages)
+    def __init__(
+        self,
+        chat: ChatFn,
+        messages: List[Any],
+        tools: List[Dict[str, Any]],
+        context: Optional[ContextManager] = None,
+    ):
+        super().__init__(chat, messages, context)
         self._tools = tools
         self._turns = 0
 
     async def next_turn(self) -> AgentTurn:
-        response = await self._chat(
-            messages=self.messages,
+        response = await self._call(
             tools=self._tools,
             tool_choice="auto",
             parallel_tool_calls=False,
@@ -187,11 +213,18 @@ class NativeToolProtocolAdapter(ProtocolAdapter):
             looks_tool_blind=(
                 self._turns == 1 and not raw_calls and is_structured_agent_action(text)
             ),
+            reasoning=_response_reasoning(response),
+            reasoning_blocks=list(getattr(response, "reasoning_blocks", None) or []),
         )
 
     def record_turn(self, turn: AgentTurn) -> None:
         self.messages.append(
-            _message("assistant", turn.text, tool_calls=turn.raw_tool_calls or None)
+            _message(
+                "assistant",
+                turn.text,
+                tool_calls=turn.raw_tool_calls or None,
+                reasoning_blocks=turn.reasoning_blocks or None,
+            )
         )
 
     def record_tool_result(self, call: ToolCall, observation: Dict[str, Any]) -> None:
@@ -207,17 +240,18 @@ class NativeToolProtocolAdapter(ProtocolAdapter):
 class TextToolProtocolAdapter(ProtocolAdapter):
     protocol = ToolProtocol.TEXT
 
-    def __init__(self, chat: ChatFn, messages: List[Any]):
-        super().__init__(chat, messages)
+    def __init__(self, chat: ChatFn, messages: List[Any], context: Optional[ContextManager] = None):
+        super().__init__(chat, messages, context)
         self._call_index = 0
 
     async def next_turn(self) -> AgentTurn:
-        response = await self._chat(messages=self.messages)
+        response = await self._call()
         content = str(getattr(response, "content", "") or "")
+        reasoning = _response_reasoning(response)
         payload = extract_json_payload(content)
 
         if not isinstance(payload, dict) or not (payload.get("action") or payload.get("tool")):
-            return AgentTurn(text=content, malformed=True)
+            return AgentTurn(text=content, malformed=True, reasoning=reasoning)
 
         action = str(payload.get("action") or payload.get("tool") or "").strip()
         normalized = action.lower().replace("-", "_")
@@ -227,13 +261,14 @@ class TextToolProtocolAdapter(ProtocolAdapter):
 
         if normalized in {"final", "finish", "done"}:
             summary = str(arguments.get("summary") or thought or content).strip()
-            return AgentTurn(text=summary)
+            return AgentTurn(text=summary, reasoning=reasoning)
 
         self._call_index += 1
         return AgentTurn(
             text=thought,
             tool_calls=[ToolCall(id=f"text-{self._call_index}", name=normalized, arguments=arguments)],
             raw_tool_calls=[{"id": f"text-{self._call_index}", "raw": content}],
+            reasoning=reasoning,
         )
 
     def record_turn(self, turn: AgentTurn) -> None:
@@ -247,6 +282,11 @@ class TextToolProtocolAdapter(ProtocolAdapter):
                 "Tool result:\n" + json.dumps(observation, ensure_ascii=False),
             )
         )
+
+
+def _response_reasoning(response: Any) -> str:
+    value = getattr(response, "reasoning", "")
+    return value.strip() if isinstance(value, str) else ""
 
 
 def _to_tool_call(raw: Dict[str, Any], index: int) -> ToolCall:
@@ -277,6 +317,7 @@ def _message(
     *,
     tool_calls: Optional[List[Dict[str, Any]]] = None,
     tool_call_id: Optional[str] = None,
+    reasoning_blocks: Optional[List[Dict[str, Any]]] = None,
 ):
     from ....ai import AIMessage, MessageRole
 
@@ -291,4 +332,5 @@ def _message(
         content=content,
         tool_calls=tool_calls,
         tool_call_id=tool_call_id,
+        reasoning_blocks=reasoning_blocks,
     )

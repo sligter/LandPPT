@@ -15,8 +15,8 @@ AgentEditMode = Literal["slide", "element"]
 RunStatus = Literal["completed", "max_iterations", "cancelled", "failed"]
 
 AGENT_MIN_ITERATIONS = 2
-AGENT_MAX_ITERATIONS = 100
-AGENT_DEFAULT_ITERATIONS = 12
+#: 默认不限轮数：模型不再调用工具、用户停止或出错时结束。
+AGENT_DEFAULT_ITERATIONS: Optional[int] = None
 
 
 class SlideEditAgentRequest(BaseModel):
@@ -35,7 +35,11 @@ class SlideEditAgentRequest(BaseModel):
     elementScreenshot: Optional[str] = None
     images: Optional[List[Dict[str, Any]]] = None
     visionEnabled: bool = False
+    #: 可选的轮数上限；不传或 <= 0 表示不限。
     maxIterations: Optional[int] = None
+    #: 上下文窗口（tokens）与自动压缩阈值（占窗口比例）。
+    contextWindow: Optional[int] = None
+    compactThreshold: Optional[float] = None
     runId: Optional[str] = None
     conversation_id: Optional[str] = None
 
@@ -53,13 +57,11 @@ class SlideEditAgentCancelRequest(BaseModel):
     runId: str
 
 
-def coerce_agent_max_iterations(raw_value: Any) -> int:
+def coerce_agent_max_iterations(raw_value: Any) -> Optional[int]:
+    """None means unlimited. Explicit positive values are honored (at least 2)."""
     try:
-        if raw_value is not None:
-            return max(
-                AGENT_MIN_ITERATIONS,
-                min(AGENT_MAX_ITERATIONS, int(raw_value)),
-            )
+        if raw_value is not None and int(raw_value) > 0:
+            return max(AGENT_MIN_ITERATIONS, int(raw_value))
     except (TypeError, ValueError):
         pass
     return AGENT_DEFAULT_ITERATIONS

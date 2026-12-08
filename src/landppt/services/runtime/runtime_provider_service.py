@@ -221,6 +221,7 @@ class RuntimeProviderService:
         """调用指定角色的模型进行对话补全"""
         stream_response = kwargs.pop("stream_response", False)
         before_request = kwargs.pop("_before_request", None)
+        on_reasoning = kwargs.pop("on_reasoning", None)
         from .ai_execution import get_current_ai_conversation_id
         kwargs.setdefault("conversation_id", get_current_ai_conversation_id())
         if kwargs.get("conversation_id") is None:
@@ -241,4 +242,7 @@ class RuntimeProviderService:
             await before_request(settings)
         if stream_response:
             return await complete_with_stream_fallback(provider, messages, **kwargs)
+        # Live reasoning only for providers that implement it; others return it with the turn.
+        if on_reasoning is not None and getattr(provider, "streams_reasoning", False):
+            kwargs["on_reasoning"] = on_reasoning
         return await provider.chat_completion(messages=messages, **kwargs)
