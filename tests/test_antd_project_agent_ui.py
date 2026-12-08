@@ -55,7 +55,7 @@ def setup(page, load, project, task=None):
     page.get_by_role("button", name="项目助手", exact=True).click()
     drawer = page.get_by_role("dialog", name="项目助手", exact=True)
     expect(drawer).to_be_visible()
-    expect(drawer.get_by_role("button", name="刷新任务")).to_be_enabled()
+    expect(drawer.get_by_role("textbox", name="项目助手要求")).to_be_visible()
     return state, drawer
 
 
@@ -85,13 +85,15 @@ def test_send_exact_scope_no_double_submission_and_cancel(ui_page, detail_projec
     page, load = ui_page
     state, drawer = setup(page, load, detail_project)
     drawer.get_by_role("textbox", name="项目助手要求").fill("解释项目")
-    drawer.get_by_role("button", name="发送请求", exact=True).click()
+    drawer.get_by_role("button", name="发送", exact=True).click()
     expect(drawer.get_by_role("button", name="停止任务")).to_be_visible()
     assert len(state["writes"]) == 1
     assert state["writes"][0][1] == {
         "instruction": "解释项目",
         "indices": [],
         "project_revision": "a" * 64,
+        "context_window": 128000,
+        "compact_threshold": 0.75,
     }
     expect(drawer.get_by_role("textbox", name="项目助手要求")).to_be_disabled()
     drawer.get_by_role("button", name="停止任务").click()
@@ -125,18 +127,18 @@ def test_completed_preview_requires_confirmation_and_renders_diff_as_text(
             },
         },
     )
-    drawer.get_by_text("第 1 页 · 封面", exact=True).click()
+    drawer.locator(".pa-changes button").first.click()
     expect(drawer.locator("pre")).to_contain_text("<img")
     assert drawer.locator("pre img").count() == 0
     drawer.get_by_role("button", name="应用 1 页修改").click()
     confirm = page.get_by_role("dialog", name="应用这 1 页修改？", exact=True)
-    confirm.get_by_role("button", name="继续检查").click()
+    confirm.get_by_role("button", name="再看看").click()
     assert not state["writes"]
     drawer.get_by_role("button", name="应用 1 页修改").click()
     page.get_by_role("dialog", name="应用这 1 页修改？").get_by_role(
-        "button", name="确认应用"
+        "button", name="应用", exact=True
     ).click()
-    expect(drawer.get_by_text("这批修改已保存", exact=True)).to_be_visible()
+    expect(drawer.get_by_text("已保存，重新打开编辑器可查看")).to_be_visible()
     assert len(state["writes"]) == 1 and state["writes"][0][0].endswith("/apply")
 
 
@@ -167,12 +169,12 @@ def test_active_job_restores_after_close_and_keyboard_cannot_submit(
 def test_selected_scope_is_sent_and_conflict_keeps_preview(ui_page, detail_project):
     page, load = ui_page
     state, drawer = setup(page, load, detail_project)
-    drawer.get_by_role("combobox", name="项目助手页面范围").click()
-    page.locator(".ant-select-item-option").first.click()
+    drawer.get_by_role("button", name="项目助手页面范围").click()
+    page.locator(".pa-page-menu .ant-dropdown-menu-item").filter(has_text="封面").click()
     page.keyboard.press("Escape")
     expect(drawer).to_be_visible()
     drawer.get_by_role("textbox", name="项目助手要求").fill("精简第1页")
-    drawer.get_by_role("button", name="发送请求", exact=True).click()
+    drawer.get_by_role("button", name="发送", exact=True).click()
     expect(drawer.get_by_role("button", name="停止任务")).to_be_visible()
     assert state["writes"][0][1]["indices"] == [0]
     state["task"] = {
@@ -180,7 +182,6 @@ def test_selected_scope_is_sent_and_conflict_keeps_preview(ui_page, detail_proje
         "status": "completed",
         "result": {"pages": [{"slide_index": 0, "title": "封面", "diff": "保留草稿"}]},
     }
-    drawer.get_by_role("button", name="刷新任务").click()
     expect(drawer.get_by_role("button", name="应用 1 页修改")).to_be_enabled()
     page.route(
         "**/agent/run-new/apply",
@@ -190,7 +191,7 @@ def test_selected_scope_is_sent_and_conflict_keeps_preview(ui_page, detail_proje
     )
     drawer.get_by_role("button", name="应用 1 页修改").click()
     confirm = page.get_by_role("dialog", name="应用这 1 页修改？")
-    confirm.get_by_role("button", name="确认应用").click()
+    confirm.get_by_role("button", name="应用", exact=True).click()
     expect(drawer.get_by_text("项目已更新，本批未保存")).to_be_visible()
-    confirm.get_by_role("button", name="继续检查").click()
+    confirm.get_by_role("button", name="再看看").click()
     expect(drawer.get_by_role("button", name="应用 1 页修改")).to_be_visible()

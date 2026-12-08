@@ -335,8 +335,7 @@
 .landppt-editor :is(.ai-outline-btn, .ai-edit-sidebar-close):hover { background: var(--lp-elevated); transform: none; }
 .landppt-editor .ai-current-slide-info { background: var(--ui-subtle); color: var(--ui-muted); font-size: 13px; border-radius: 6px; }
 .landppt-editor .ai-empty-hint { border-radius: 10px; box-shadow: none; }
-.landppt-editor .ai-empty-hint-chip { font-size: 13px; }
-.landppt-editor .ai-message { border-radius: 10px; box-shadow: none; font-size: 14px; }
+.landppt-editor .ai-message { box-shadow: none; }
 .landppt-editor .ai-message:hover { transform: none; box-shadow: none; }
 .landppt-editor .ai-input-container { background: var(--lp-surface); border-top: 1px solid var(--ui-border); }
 .landppt-editor :is(.ai-input-buttons > button, .ai-clear-context-btn) { min-height: 40px; border-radius: 8px; font-size: 14px; box-shadow: none; }

@@ -14,7 +14,8 @@ import { EditorShareDialog, type EditorShareLinks } from '../components/editor-s
 import { EditorQuickIcons } from '../components/editor-quick-icons';
 import { EditorDocumentSidebar } from '../components/editor-document-sidebar';
 import { createEditorController } from '../controllers/editor-controller';
-import { ProjectAgent } from '../components/project-agent';
+import { ProjectAgentPanel } from '../components/project-agent';
+import { AgentContextControl } from '../components/agent-context';
 import { ContinuousPreview } from '../components/continuous-preview';
 import { EditorStartup } from '../components/editor-startup';
 import '../components/native-surfaces.css';
@@ -71,10 +72,22 @@ function EditorDialog({ record, index, tasks, controller }: { record: DialogReco
   </Modal>;
 }
 
+/** Context meter in the page-agent composer; usage arrives from the legacy chat via a DOM event. */
+function SlideContextControl() {
+  const [slot] = useState(() => document.getElementById('aiContextControlSlot'));
+  const [snapshot, setSnapshot] = useState<ApiData | null>(null);
+  useEffect(() => {
+    const update = (event: Event) => { const detail = (event as CustomEvent).detail; if (detail?.scope === 'slide') setSnapshot(detail.snapshot || null); };
+    window.addEventListener('landppt:agent-context', update);
+    return () => window.removeEventListener('landppt:agent-context', update);
+  }, []);
+  return slot ? createPortal(<AgentContextControl snapshot={snapshot} onClear={() => (window as any).clearAIContext?.()} />, slot) : null;
+}
+
 function NativeAssistant() {
   const [node] = useState(() => document.getElementById('aiEditSidebar')!);
   const nodes = useRef<Node[]>([node]);
-  return <><NativeNodes nodes={nodes.current} /><NativeControls root={node} /></>;
+  return <><NativeNodes nodes={nodes.current} /><NativeControls root={node} /><SlideContextControl /></>;
 }
 
 export default function SlidesEditor({ data }: { data: ApiData }) {
@@ -101,6 +114,8 @@ export default function SlidesEditor({ data }: { data: ApiData }) {
   const desktop = (screens.lg ?? window.innerWidth >= 1024) && window.innerWidth >= 1024;
   const editing = view === 'slides';
   const assistantVisible = desktop && editing && state.aiOpen;
+  const [assistantScope, setAssistantScope] = useState<'slide' | 'project'>(() => new URLSearchParams(location.search).get('agent') === '1' ? 'project' : 'slide');
+  const projectScope = assistantScope === 'project';
   const wasDesktop = useRef(desktop);
   // The desktop rail is open by default; on shrinking to a touch layout it would reappear as a full-screen drawer.
   useEffect(() => {
@@ -240,7 +255,7 @@ export default function SlidesEditor({ data }: { data: ApiData }) {
       </Splitter.Panel>
       <Splitter.Panel min={desktop ? 250 : 0} collapsible><NativeNodes nodes={nativeEditor} className="workspace-preview-host" /></Splitter.Panel>
       <Splitter.Panel className={`workspace-assistant-panel${editing ? '' : ' is-inactive'}`} size={assistantVisible ? railSizes[0] || 340 : 0} min={assistantVisible ? 280 : 0} max="45%" resizable={desktop && editing} collapsible={editing}>
-        {desktop && <section className="workspace-assistant editor-ant-assistant" aria-label="AI 编辑助手" data-empty={!state.count}><header><div><RobotOutlined aria-hidden /><strong>AI 创作助手</strong>{state.count > 0 && <Tag>第 {state.current + 1} 页</Tag>}{workspace && state.count > 0 && <span className="workspace-assistant-meta">{state.count} 页 · v{workspace.detail.project.version}</span>}</div><Tooltip title="收起"><Button type="text" size="small" aria-label="收起 AI 助手" icon={<DoubleRightOutlined aria-hidden />} onClick={() => call('closeAIEditSidebar')} /></Tooltip></header><div className="workspace-assistant-tools" role="toolbar" aria-label="AI 助手工具"><ProjectAgent projectId={String(data.projectId)} compact /><Tooltip title="当前页大纲"><Button type="text" size="small" disabled={!state.count} aria-label="查看当前页大纲" icon={<UnorderedListOutlined aria-hidden />} onClick={() => call('showSlideOutline')} /></Tooltip>{data.autoRepair && <Tooltip title="修复排版"><Button type="text" size="small" disabled={!state.count} aria-label="修复排版" icon={<LayoutOutlined aria-hidden />} onClick={() => call('autoRepairSlideLayout')} /></Tooltip>}<Tooltip title="一键配图"><Button type="text" size="small" disabled={!state.count} aria-label="一键配图" icon={<PictureOutlined aria-hidden />} onClick={() => call('autoGenerateSlideImages')} /></Tooltip>{workspace && state.count > 0 && <><span className="workspace-assistant-divider" aria-hidden /><Tooltip title="检查文稿"><Button type="text" size="small" aria-label="检查文稿" icon={<ColumnHeightOutlined aria-hidden />} onClick={() => { openView('slides'); setContinuous(true); }} /></Tooltip><Tooltip title="准备讲稿"><Button type="text" size="small" aria-label="准备讲稿" icon={<AudioOutlined aria-hidden />} onClick={() => call('showSpeechScriptDialog')} /></Tooltip><Tooltip title="导出文件"><Button type="text" size="small" aria-label="导出文件" icon={<FolderOpenOutlined aria-hidden />} onClick={() => openView('exports')} /></Tooltip></>}</div>{!state.count && workspace && <div className="workspace-awaiting"><strong>从想法开始</strong><p>确认需求、整理大纲，再逐页完成设计。</p><Button type="primary" onClick={() => openView('planning')}>确认内容需求</Button></div>}<NativeAssistant /></section>}
+        {desktop && <section className="workspace-assistant editor-ant-assistant" aria-label="AI 编辑助手" data-empty={!state.count} data-scope={projectScope ? 'project' : 'slide'}><header><div><RobotOutlined aria-hidden /><Segmented size="small" className="workspace-assistant-scope" aria-label="AI 助手作用范围" value={assistantScope} onChange={value => setAssistantScope(value as 'slide' | 'project')} options={[{ value: 'slide', label: state.count > 0 ? `本页 · ${state.current + 1}` : '本页', disabled: !state.count }, { value: 'project', label: '多页 / 项目' }]} />{workspace && state.count > 0 && <span className="workspace-assistant-meta">{state.count} 页 · v{workspace.detail.project.version}</span>}</div><Tooltip title="收起"><Button type="text" size="small" aria-label="收起 AI 助手" icon={<DoubleRightOutlined aria-hidden />} onClick={() => call('closeAIEditSidebar')} /></Tooltip></header>{!projectScope && <div className="workspace-assistant-tools" role="toolbar" aria-label="AI 助手工具"><Tooltip title="当前页大纲"><Button type="text" size="small" disabled={!state.count} aria-label="查看当前页大纲" icon={<UnorderedListOutlined aria-hidden />} onClick={() => call('showSlideOutline')} /></Tooltip>{data.autoRepair && <Tooltip title="修复排版"><Button type="text" size="small" disabled={!state.count} aria-label="修复排版" icon={<LayoutOutlined aria-hidden />} onClick={() => call('autoRepairSlideLayout')} /></Tooltip>}<Tooltip title="一键配图"><Button type="text" size="small" disabled={!state.count} aria-label="一键配图" icon={<PictureOutlined aria-hidden />} onClick={() => call('autoGenerateSlideImages')} /></Tooltip>{workspace && state.count > 0 && <><span className="workspace-assistant-divider" aria-hidden /><Tooltip title="检查文稿"><Button type="text" size="small" aria-label="检查文稿" icon={<ColumnHeightOutlined aria-hidden />} onClick={() => { openView('slides'); setContinuous(true); }} /></Tooltip><Tooltip title="准备讲稿"><Button type="text" size="small" aria-label="准备讲稿" icon={<AudioOutlined aria-hidden />} onClick={() => call('showSpeechScriptDialog')} /></Tooltip><Tooltip title="导出文件"><Button type="text" size="small" aria-label="导出文件" icon={<FolderOpenOutlined aria-hidden />} onClick={() => openView('exports')} /></Tooltip></>}</div>}{!state.count && workspace && <div className="workspace-awaiting"><strong>从想法开始</strong><p>确认需求、整理大纲，再逐页完成设计。</p><Button type="primary" onClick={() => openView('planning')}>确认内容需求</Button></div>}<NativeAssistant />{projectScope && <ProjectAgentPanel projectId={String(data.projectId)} active={assistantVisible} selection={state.selectedIndices} current={state.count ? state.current : undefined} onReload={() => location.reload()} />}</section>}
       </Splitter.Panel>
     </Splitter>, document.getElementById('editorAntWorkspace')!)}
     <EditorQuickIcons />

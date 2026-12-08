@@ -78,18 +78,17 @@ body.landppt-editor { padding: 0; background: var(--lp-bg); }
 .workspace-assistant-tools .ant-btn { width: 28px; height: 28px; color: var(--lp-secondary); }
 .workspace-assistant-tools .ant-btn:not(:disabled):hover { color: var(--lp-text); }
 .workspace-assistant-divider { width: 1px; height: 16px; margin-inline: 4px; background: var(--lp-border); }
-.workspace-assistant .ai-message.system:has(.ai-empty-hint) { padding: 10px 6px; border: 0; background: transparent; }
-.workspace-assistant .ai-empty-hint { display: flex; flex-wrap: wrap; gap: 4px; }
-.workspace-assistant .ai-empty-hint > i { display: none; }
-.workspace-assistant .ai-empty-hint-title { flex-basis: 100%; margin-bottom: 2px; font-size: 12px; color: var(--lp-secondary); }
-.workspace-assistant .ai-empty-hint-chip { padding: 1px 8px; font-size: 11px; color: var(--lp-secondary); border-color: var(--lp-border); }
-.workspace-assistant .ai-message { font-size: 12px; }
-.workspace-assistant .ai-input-container { gap: 6px; margin: 0; padding: 6px; border-width: 1px; border-radius: 12px; }
-.workspace-assistant .ai-input-container .ant-input { min-height: 56px !important; padding: 6px 8px; font-size: 12px; }
+.workspace-assistant-scope { font-size: 12px; }
+.workspace-assistant-scope .ant-segmented-item-label { min-height: 22px; line-height: 22px; padding-inline: 8px; }
+.workspace-assistant[data-scope="project"] > .editor-adapted-content { display: none; }
+.workspace-assistant > .pa-panel { flex: 1; min-height: 0; }
+.workspace-assistant .ai-input-container { gap: 4px; margin: 6px; padding: 4px 6px 6px; border-width: 1px; border-radius: 12px; }
+.workspace-assistant .ai-input-container:focus-within { border-color: var(--lp-border-strong); }
+.workspace-assistant .ai-input-container .ant-input { min-height: 52px !important; padding: 6px 4px; font-size: 12px; border-color: transparent !important; box-shadow: none !important; background: transparent !important; resize: none; }
 .workspace-assistant .ai-input-buttons { display: flex; align-items: center; justify-content: flex-start; gap: 2px; }
 .workspace-assistant .ai-input-buttons .ant-btn { height: 28px; min-width: 28px; font-size: 12px; }
 .workspace-assistant .ai-input-buttons .ant-btn-default { width: 28px; padding: 0; border-color: transparent; background: transparent; color: var(--lp-secondary); }
-.workspace-assistant .ai-input-buttons .native-ant-button:has(.ant-btn-primary) { order: 9; margin-left: auto; }
+.workspace-assistant .ai-input-buttons .native-ant-button:has(.ant-btn-primary) { order: 9; margin-left: 4px; }
 .workspace-assistant .ai-input-buttons .ant-btn-primary { padding-inline: 12px; }
 .workspace-assistant > .editor-adapted-content { flex: 1; min-height: 0; height: 0; }
 .workspace-assistant[data-empty="true"] > .editor-adapted-content { display: none; }

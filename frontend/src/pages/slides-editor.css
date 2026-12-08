@@ -270,13 +270,10 @@
 .editor-ant-assistant .ai-input-container { flex: 0 0 auto; }
 .editor-ant-assistant .ai-input-buttons { flex-wrap: wrap; gap: 8px; }
 .editor-ant-assistant .ai-uploaded-images { max-height: 120px; overflow-y: auto; }
-.editor-ant-assistant .ai-chat-messages { padding: 12px; }
 .editor-ant-assistant .ai-input-container { padding: 12px; background: var(--lp-surface); }
-.editor-ant-assistant .ai-message { border-radius: 8px; background: var(--lp-elevated); color: var(--lp-text); border-color: var(--lp-border); }
-.editor-ant-assistant .ai-message.user { background: var(--lp-elevated); color: var(--lp-text); }
 .editor-ant-assistant .ai-input-box { font-size: 14px; border: 1px solid var(--lp-border); border-radius: 6px; }
 .editor-ant-assistant .ai-input-box:focus { border-color: var(--lp-border-strong); box-shadow: none; }
-.editor-ant-assistant :is(.ai-send-btn,.ai-image-upload-btn,.ai-clear-context-btn,.ai-upload-toggle,.ai-answer-regenerate-btn) { min-height: 32px; border-radius: 6px; color: var(--lp-text); background: var(--lp-surface); border: 1px solid var(--lp-border); }
+.editor-ant-assistant :is(.ai-send-btn,.ai-image-upload-btn,.ai-clear-context-btn,.ai-upload-toggle) { min-height: 32px; border-radius: 6px; color: var(--lp-text); background: var(--lp-surface); border: 1px solid var(--lp-border); }
 .editor-ant-assistant .ai-send-btn { background: var(--lp-primary); color: var(--lp-on-primary); border-color: var(--lp-border-strong); }
 .editor-ant-assistant .ai-message .agent-pill { background: var(--lp-elevated); color: var(--lp-text); }
 

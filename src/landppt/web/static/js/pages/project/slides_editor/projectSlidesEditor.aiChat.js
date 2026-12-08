@@ -159,6 +159,7 @@ function clearAIMessages() {
 
 // 切换幻灯片时清除对话记录
 function clearAIMessagesForSlideSwitch() {
+    publishAgentContext(null);
     const messagesContainer = document.getElementById('aiChatMessages');
     messagesContainer.querySelectorAll('.ai-message.assistant').forEach(destroyAIAssistantMessageRender);
     // 保留系统欢迎消息
@@ -184,6 +185,7 @@ function validateCurrentSlideIndex(functionName = 'unknown') {
 async function clearAIContext() {
     if (await Notify.confirm('确定要清除当前幻灯片的对话上下文吗？这将删除当前幻灯片的所有对话记录。', { danger: true })) {
         clearAIMessages();
+        publishAgentContext(null);
         showNotification('对话上下文已清除', 'info');
     }
 }
@@ -654,6 +656,12 @@ function createAgentRunView(messageDiv, options = {}) {
     const status = document.createElement('div');
     status.className = 'agent-run-status is-running';
 
+    // The status line doubles as the collapse toggle for the tool-call list.
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'agent-run-toggle';
+    toggle.setAttribute('aria-expanded', 'true');
+
     const statusIcon = document.createElement('i');
     statusIcon.className = 'fas fa-circle-notch fa-spin agent-run-status-icon';
 
@@ -661,18 +669,30 @@ function createAgentRunView(messageDiv, options = {}) {
     statusText.className = 'agent-run-status-text';
     statusText.textContent = '正在分析当前页面…';
 
+    const countEl = document.createElement('span');
+    countEl.className = 'agent-run-count';
+
+    const toggleCaret = document.createElement('i');
+    toggleCaret.className = 'fas fa-chevron-right agent-run-caret';
+    toggleCaret.setAttribute('aria-hidden', 'true');
+
+    toggle.append(statusIcon, statusText, countEl, toggleCaret);
+    toggle.addEventListener('click', () => {
+        const collapsed = root.classList.toggle('is-collapsed');
+        toggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    });
+
     const stopBtn = document.createElement('button');
     stopBtn.type = 'button';
     stopBtn.className = 'agent-run-stop';
-    stopBtn.innerHTML = '<i class="fas fa-stop"></i> 停止';
+    stopBtn.textContent = '停止';
     stopBtn.addEventListener('click', () => {
         stopBtn.disabled = true;
-        stopBtn.innerHTML = '<i class="fas fa-hourglass-half"></i> 停止中…';
+        stopBtn.textContent = '停止中…';
         if (typeof options.onStop === 'function') options.onStop();
     });
 
-    status.appendChild(statusIcon);
-    status.appendChild(statusText);
+    status.appendChild(toggle);
     status.appendChild(stopBtn);
 
     const steps = document.createElement('div');
@@ -687,6 +707,7 @@ function createAgentRunView(messageDiv, options = {}) {
     messageDiv.insertBefore(root, anchor || null);
 
     const stepsByCallId = new Map();
+    let liveThought = null;
 
     function scrollToBottom() {
         const container = document.getElementById('aiChatMessages');
@@ -738,8 +759,11 @@ function createAgentRunView(messageDiv, options = {}) {
 
         return {
             row,
+            summaryEl,
+            detailEl,
             setState(nextState) {
-                row.className = `agent-step is-${nextState}`;
+                row.classList.remove('is-running', 'is-done', 'is-failed');
+                row.classList.add(`is-${nextState}`);
             },
             setIcon(nextIcon) {
                 stateIcon.className = `fas ${nextIcon} agent-step-icon`;
@@ -768,11 +792,60 @@ function createAgentRunView(messageDiv, options = {}) {
         hideStop() {
             stopBtn.remove();
         },
+        finish(state) {
+            const count = steps.querySelectorAll('.agent-step:not(.is-thought)').length;
+            countEl.textContent = count ? `${count} 步` : '';
+            root.classList.add('is-finished');
+            if (count && state !== 'failed') {
+                root.classList.add('is-collapsed');
+                toggle.setAttribute('aria-expanded', 'false');
+            }
+        },
+        // Thoughts render like tool rows: one collapsed line, full text on expand.
+        // Collapsed thoughts are a one-line ticker: the current sentence updates in place and
+        // scrolls up when the next one starts. Streamed reasoning grows a live row; a thought
+        // that arrives whole is played through quickly.
+        streamThinking(text) {
+            if (!text) return;
+            if (!liveThought) {
+                const step = addStepRow({ icon: 'fa-lightbulb', label: '思考', summary: '', detail: '', state: 'running' });
+                step.row.classList.add('is-thought');
+                liveThought = { step, text: '', ticker: createThoughtTicker(step.summaryEl) };
+            }
+            liveThought.text += text;
+            liveThought.ticker.update(liveThought.text, true);
+            liveThought.step.setDetail(compactAgentText(liveThought.text.trim(), 8000));
+            scrollToBottom();
+        },
         addThinking(text) {
-            if (!text || !text.trim()) return;
+            const full = String(text || '').trim();
+            if (liveThought) {
+                const { step, ticker } = liveThought;
+                liveThought = null;
+                const finalText = full || step.detailEl.textContent;
+                step.setState('done');
+                ticker.update(finalText, false);
+                step.setDetail(compactAgentText(finalText, 8000));
+                return;
+            }
+            if (!full) return;
+            const step = addStepRow({
+                icon: 'fa-lightbulb',
+                label: '思考',
+                summary: '',
+                detail: compactAgentText(full, 8000),
+                state: 'done'
+            });
+            step.row.classList.add('is-thought');
+            createThoughtTicker(step.summaryEl).play(full);
+        },
+        // Text the model writes between tool calls (not reasoning): shown in full.
+        addMessage(text) {
+            const full = String(text || '').trim();
+            if (!full) return;
             const row = document.createElement('div');
-            row.className = 'agent-thought';
-            row.textContent = compactAgentText(text.trim(), 600);
+            row.className = 'agent-message-row';
+            row.textContent = full;
             steps.appendChild(row);
             scrollToBottom();
         },
@@ -988,6 +1061,8 @@ async function buildSidebarAgentPayload(message, chatHistoryForContext) {
         slideOutline: slideOutline,
         chatHistory: chatHistoryForContext,
         conversation_id: getAIChatSessionId(),
+        contextWindow: readAgentContextSettings().window,
+        compactThreshold: readAgentContextSettings().threshold,
         images: getAllUploadedImages(),
         visionEnabled: visionModeEnabled,
         slideScreenshot: slideScreenshot,
@@ -1035,7 +1110,7 @@ async function sendAIMessage(options = {}) {
 
     isAISending = true;
     sendBtn.disabled = true;
-    sendBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 响应中...';
+    sendBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 响应中';
     inputBox.disabled = true;
 
     if (appendUserMessage) {
@@ -1086,6 +1161,21 @@ async function sendAIMessage(options = {}) {
                 onProtocolChanged: (event) => {
                     ensureView().addNote(`已切换为文本协议：${compactAgentText(event.reason, 90)}`);
                 },
+                onMessage: (event) => {
+                    ensureView().addMessage(event.text);
+                },
+                onContext: (event) => {
+                    publishAgentContext(event);
+                    if (event.compaction) {
+                        const c = event.compaction;
+                        ensureView().addNote(
+                            `上下文已自动压缩：约 ${formatTokens(c.beforeTokens)} → ${formatTokens(c.afterTokens)} tokens`
+                        );
+                    }
+                },
+                onThinkingDelta: (event) => {
+                    ensureView().streamThinking(event.text);
+                },
                 onThinking: (event) => {
                     ensureView().addThinking(event.text);
                 },
@@ -1126,10 +1216,12 @@ async function sendAIMessage(options = {}) {
         v.hideStop();
         const invalidDraft = result.proposal && result.proposal.validation
             && result.proposal.validation.valid === false;
+        const finalState = invalidDraft || result.status === 'failed' ? 'failed' : 'done';
         v.setStatus(
             invalidDraft ? '草稿校验未通过' : (AGENT_STATUS_TEXT[result.status] || '完成'),
-            invalidDraft || result.status === 'failed' ? 'failed' : 'done'
+            finalState
         );
+        v.finish(finalState);
         setSummary(result.summary || AGENT_STATUS_TEXT[result.status] || '已完成');
         renderAgentRunResult(v, result, previewSession);
     } catch (error) {
@@ -1140,6 +1232,7 @@ async function sendAIMessage(options = {}) {
         if (view) {
             view.hideStop();
             view.setStatus(error && error.aborted ? '已中止' : '编辑失败', 'failed');
+            view.finish('failed');
             setSummary(text);
             if (previewSession) {
                 previewSession.revert();
@@ -1289,3 +1382,97 @@ async function regenerateAIAnswerForMessage(assistantMessageId) {
 }
 
 // 处理流式响应
+
+// Empty-state suggestions fill the composer instead of sending immediately.
+document.addEventListener('click', (event) => {
+    const chip = event.target.closest && event.target.closest('#aiChatMessages .ai-empty-hint-chip');
+    if (!chip) return;
+    const input = document.getElementById('aiInputBox');
+    if (!input || input.disabled) return;
+    input.value = chip.dataset.prompt || chip.textContent.trim();
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.focus();
+});
+
+// ---- Context management (shared with the React context control) ----
+const AGENT_CONTEXT_STORAGE_KEY = 'landppt.agentContext';
+const AGENT_CONTEXT_DEFAULTS = { window: 128000, threshold: 0.75 };
+
+function readAgentContextSettings() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(AGENT_CONTEXT_STORAGE_KEY) || '{}');
+        return {
+            window: Number(saved.window) || AGENT_CONTEXT_DEFAULTS.window,
+            threshold: Number(saved.threshold) || AGENT_CONTEXT_DEFAULTS.threshold
+        };
+    } catch (error) {
+        return { ...AGENT_CONTEXT_DEFAULTS };
+    }
+}
+
+function formatTokens(value) {
+    const number = Number(value) || 0;
+    return number >= 1000 ? `${(number / 1000).toFixed(number >= 100000 ? 0 : 1)}K` : String(number);
+}
+
+function publishAgentContext(snapshot) {
+    window.dispatchEvent(new CustomEvent('landppt:agent-context', {
+        detail: { scope: 'slide', slideIndex: currentSlideIndex, snapshot }
+    }));
+}
+
+// ---- Thought ticker (collapsed reasoning shown as a single scrolling line) ----
+function splitThoughtSegments(text) {
+    return String(text || '')
+        .split(/(?<=[。！？!?；;])|(?<=\.)\s+|\n+/)
+        .map(part => part.replace(/^[#>*\-\s]+/, '').trim())
+        .filter(Boolean);
+}
+
+function createThoughtTicker(el) {
+    el.textContent = '';
+    el.classList.add('agent-ticker');
+    const track = document.createElement('span');
+    track.className = 'agent-ticker-track';
+    el.appendChild(track);
+    let timer = null;
+
+    function render(segments, index, live) {
+        while (track.children.length < segments.length) {
+            const line = document.createElement('span');
+            line.className = 'agent-ticker-line';
+            track.appendChild(line);
+        }
+        while (track.children.length > segments.length) track.lastChild.remove();
+        segments.forEach((segment, i) => {
+            const line = track.children[i];
+            if (line.textContent !== segment) line.textContent = segment;
+            const current = live && i === segments.length - 1;
+            line.classList.toggle('is-live', current);
+            // Show the newest words only once the growing sentence no longer fits.
+            line.classList.toggle('is-overflow', current && line.scrollWidth > line.clientWidth + 1);
+        });
+        el.style.setProperty('--ticker-index', String(Math.max(0, index)));
+    }
+
+    return {
+        update(text, live) {
+            clearInterval(timer);
+            const segments = splitThoughtSegments(text);
+            render(segments, segments.length - 1, live);
+        },
+        play(text) {
+            clearInterval(timer);
+            const segments = splitThoughtSegments(text);
+            const last = segments.length - 1;
+            let index = Math.max(0, last - 5);
+            render(segments, index, false);
+            if (index >= last) return;
+            timer = setInterval(() => {
+                index += 1;
+                el.style.setProperty('--ticker-index', String(index));
+                if (index >= last) clearInterval(timer);
+            }, 450);
+        }
+    };
+}
