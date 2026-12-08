@@ -19,6 +19,8 @@ function getAIChatSessionId(slideIndex = currentSlideIndex) {
 
 function addAIMessage(content, type = 'assistant', messageId = null) {
     const messagesContainer = document.getElementById('aiChatMessages');
+    // The chat on screen belongs to the current page until the first slide switch.
+    if (aiChatDomKey === null) aiChatDomKey = aiChatSlideKey();
 
     function attachRegenerateButton(messageDiv) {
         if (!messageDiv) return;
@@ -157,17 +159,40 @@ function clearAIMessages() {
     }
 }
 
-// 切换幻灯片时清除对话记录
+// 每页的对话（已渲染的消息、工具调用、按钮）按页保存，切页时收起、切回时恢复。
+const aiChatDomBySlide = new Map();
+const aiChatContextBySlide = new Map();
+let aiChatDomKey = null;
+
+function aiChatSlideKey(index = currentSlideIndex) {
+    const slide = slidesData && slidesData[index];
+    return slide && slide.slide_id ? `id:${slide.slide_id}` : `index:${index}`;
+}
+
 function clearAIMessagesForSlideSwitch() {
-    publishAgentContext(null);
     const messagesContainer = document.getElementById('aiChatMessages');
-    messagesContainer.querySelectorAll('.ai-message.assistant').forEach(destroyAIAssistantMessageRender);
-    // 保留系统欢迎消息
-    const systemMessage = messagesContainer.querySelector('.ai-message.system');
-    messagesContainer.innerHTML = '';
-    if (systemMessage) {
-        messagesContainer.appendChild(systemMessage);
+    const nextKey = aiChatSlideKey();
+    if (aiChatDomKey === nextKey) return;
+
+    // Park the previous page's messages (everything except the welcome hint).
+    const parked = document.createDocumentFragment();
+    Array.from(messagesContainer.children).forEach((node) => {
+        if (!node.classList.contains('system')) parked.appendChild(node);
+    });
+    if (aiChatDomKey !== null && parked.childNodes.length) {
+        aiChatDomBySlide.set(aiChatDomKey, parked);
     }
+
+    const restored = aiChatDomBySlide.get(nextKey);
+    if (restored) {
+        messagesContainer.appendChild(restored);
+        aiChatDomBySlide.delete(nextKey);
+        messagesContainer.querySelectorAll('.ai-message.assistant').forEach(refreshAIAssistantMessageLayout);
+        messagesContainer.scrollTop = messagesContainer.scrollHeight;
+    }
+    aiChatDomKey = nextKey;
+    publishAgentContext(aiChatContextBySlide.get(nextKey) || null, false);
+    reshowPendingAgentPreview(currentSlideIndex);
 }
 
 // 验证当前幻灯片索引的有效性
@@ -939,28 +964,38 @@ function renderAgentRunResult(view, result, previewSession) {
         : '预览中，尚未保存';
     if (invalid) hint.classList.add('is-error');
 
-    const keepBtn = makeAgentActionButton('保留并保存', 'fa-check', 'primary', async (btn) => {
+    const slideIndexForProposal = previewSession ? previewSession.slideIndex : currentSlideIndex;
+    const keep = async (btn) => {
         btn.disabled = true;
         btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 保存中…';
         try {
             await applyAgentProposal(proposal);
             if (previewSession) previewSession.release();
+            forgetPendingAgentProposal(slideIndexForProposal, proposal);
             view.setActions([
                 makeAgentActionButton('已保存', 'fa-circle-check', 'muted', () => { }),
                 proposal.diff
                     ? makeAgentActionButton('查看改动', 'fa-code-compare', 'ghost', () => showAgentDiff(proposal.diff))
                     : null
             ]);
+            return true;
         } catch (error) {
             btn.disabled = false;
             btn.innerHTML = '<i class="fas fa-rotate-right"></i> 重试保存';
             showNotification(`保存失败：${error.message || error}`, 'error');
+            return false;
         }
-    });
+    };
+    const keepBtn = makeAgentActionButton('保留并保存', 'fa-check', 'primary', keep);
     keepBtn.disabled = !!invalid;
     if (invalid) keepBtn.title = 'HTML 校验未通过，不能保存';
 
+    if (!invalid) {
+        pendingAgentProposals.set(slideIndexForProposal, { proposal, session: previewSession, keep: () => keep(keepBtn) });
+    }
+
     const revertBtn = makeAgentActionButton('撤销', 'fa-rotate-left', 'ghost', () => {
+        forgetPendingAgentProposal(slideIndexForProposal, proposal);
         if (previewSession) {
             previewSession.revert();
             previewSession.release();
@@ -1128,9 +1163,12 @@ async function sendAIMessage(options = {}) {
     const ensureView = () => {
         if (view) return view;
         removeWaitingAnimation();
+        waitingDiv.remove();
         messageId = 'ai-agent-message-' + Date.now();
         messageDiv = addAIMessage('', 'assistant', messageId);
         messageDiv.dataset.complete = 'false';
+        // The user may have switched pages before the first event: file the reply under its page.
+        routeAIMessageToSlide(messageDiv, slideIndexForRun);
         view = createAgentRunView(messageDiv, {
             onStop: () => {
                 if (activeAgentRun) activeAgentRun.cancel();
@@ -1147,6 +1185,7 @@ async function sendAIMessage(options = {}) {
 
     try {
         const payload = await buildSidebarAgentPayload(message, chatHistoryForContext);
+        pendingAgentProposals.delete(slideIndexForRun);
         previewSession = window.landpptAgentClient.beginPreviewSession(slideIndexForRun);
 
         const run = window.landpptAgentClient.start({
@@ -1226,6 +1265,7 @@ async function sendAIMessage(options = {}) {
         renderAgentRunResult(v, result, previewSession);
     } catch (error) {
         removeWaitingAnimation();
+        waitingDiv.remove();
         const text = error && error.aborted
             ? '已中止本次编辑。'
             : `抱歉，Agent 编辑失败：${(error && error.message) || error}`;
@@ -1239,7 +1279,7 @@ async function sendAIMessage(options = {}) {
                 previewSession.release();
             }
         } else {
-            addAIMessage(text, 'assistant');
+            routeAIMessageToSlide(addAIMessage(text, 'assistant'), slideIndexForRun);
         }
     } finally {
         if (messageDiv) {
@@ -1415,7 +1455,12 @@ function formatTokens(value) {
     return number >= 1000 ? `${(number / 1000).toFixed(number >= 100000 ? 0 : 1)}K` : String(number);
 }
 
-function publishAgentContext(snapshot) {
+function publishAgentContext(snapshot, remember = true) {
+    if (remember) {
+        const key = aiChatSlideKey();
+        if (snapshot) aiChatContextBySlide.set(key, snapshot);
+        else aiChatContextBySlide.delete(key);
+    }
     window.dispatchEvent(new CustomEvent('landppt:agent-context', {
         detail: { scope: 'slide', slideIndex: currentSlideIndex, snapshot }
     }));
@@ -1475,4 +1520,47 @@ function createThoughtTicker(el) {
             }, 450);
         }
     };
+}
+
+// ---- Pending agent edits (previewed on the canvas, not yet saved) ----
+const pendingAgentProposals = new Map();
+
+function forgetPendingAgentProposal(slideIndex, proposal) {
+    const pending = pendingAgentProposals.get(slideIndex);
+    if (pending && pending.proposal === proposal) pendingAgentProposals.delete(slideIndex);
+}
+
+/** Toolbar Save: keep the page's pending agent edit. Returns null when there is none. */
+async function savePendingAgentProposal(slideIndex) {
+    const pending = pendingAgentProposals.get(slideIndex);
+    if (!pending) return null;
+    return pending.keep();
+}
+
+function hasPendingAgentProposal(slideIndex) {
+    return pendingAgentProposals.has(slideIndex);
+}
+
+/** After switching back to a page, show its pending agent edit on the canvas again. */
+function reshowPendingAgentPreview(slideIndex) {
+    const pending = pendingAgentProposals.get(slideIndex);
+    if (!pending || !pending.session || !pending.session.latestHtml) return;
+    // selectSlide paints the saved HTML in the next frame; repaint the draft after it.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (currentSlideIndex === slideIndex && pendingAgentProposals.get(slideIndex) === pending) {
+            pending.session.push(pending.session.latestHtml);
+        }
+    }));
+}
+
+/** Move a message to its page's parked conversation when another page is on screen. */
+function routeAIMessageToSlide(node, slideIndex) {
+    const key = aiChatSlideKey(slideIndex);
+    if (key === aiChatDomKey) return;
+    let parked = aiChatDomBySlide.get(key);
+    if (!parked) {
+        parked = document.createDocumentFragment();
+        aiChatDomBySlide.set(key, parked);
+    }
+    parked.appendChild(node);
 }

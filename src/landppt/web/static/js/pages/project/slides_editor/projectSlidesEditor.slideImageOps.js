@@ -94,6 +94,11 @@ function setMode(mode) {
 }
 
 async function saveSlide() {
+    // An AI edit previewed on the canvas is saved as-is; the code editor still holds the old HTML.
+    if (typeof savePendingAgentProposal === 'function') {
+        const handled = await savePendingAgentProposal(currentSlideIndex);
+        if (handled !== null) return handled;
+    }
     const codeEditor = document.getElementById('codeEditor');
     let newContent;
 

@@ -24,7 +24,8 @@ def test_editor_actions_work_without_hidden_toolbar_or_dom_state_signals(ui_page
     # Desktop keeps the assistant as the workspace's right-hand rail rather than a dialog.
     assistant = page.get_by_role("region", name="AI 编辑助手", exact=True)
     expect(assistant).to_be_visible()
-    expect(assistant).to_contain_text("第 2 页")
+    # The scope switch names the current page.
+    expect(assistant).to_contain_text("本页 · 2")
     assert not state["errors"] and not state["writes"]
 
 
