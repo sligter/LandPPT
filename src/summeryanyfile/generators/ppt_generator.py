@@ -249,13 +249,13 @@ class PPTOutlineGenerator(LoggerMixin):
             if progress_callback:
                 progress_callback("正在加载文档...", 2)
 
+            # asyncio.to_thread 会复制 contextvars（请求域名、当前用户），
+            # 否则 MinerU 图片链接会回落到默认的 localhost BASE_URL。
             import asyncio
-            loop = asyncio.get_running_loop()
-            document_info = await loop.run_in_executor(
-                None,
+            document_info = await asyncio.to_thread(
                 self.document_processor.load_document,
                 file_path,
-                encoding
+                encoding,
             )
 
             self.logger.info(f"文档加载完成: {document_info.title}")
@@ -471,9 +471,8 @@ class PPTOutlineGenerator(LoggerMixin):
 
         import asyncio
 
-        loop = asyncio.get_running_loop()
-        document_info = await loop.run_in_executor(
-            None,
+        # 复制 contextvars，保证文档解析线程拿到请求域名与当前用户。
+        document_info = await asyncio.to_thread(
             self.document_processor.load_document,
             file_path,
             encoding,
