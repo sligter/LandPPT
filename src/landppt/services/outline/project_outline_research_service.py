@@ -33,6 +33,7 @@ from ..runtime.ai_execution import (
 from ..prompts import prompts_manager
 from ..research.enhanced_research_service import EnhancedResearchService
 from ..research.keenable_provider import KeenableSearchError
+from ..research.specstream_provider import SpecStreamSearchError
 from ..research.enhanced_report_generator import EnhancedReportGenerator
 from ..pyppeteer_pdf_converter import get_pdf_converter
 from ..image.image_service import ImageService
@@ -130,6 +131,9 @@ class ProjectOutlineResearchService:
                 )
         except KeenableSearchError as research_error:
             logger.warning('Skipping Keenable research for outline generation: %s', research_error)
+            return None
+        except SpecStreamSearchError as research_error:
+            logger.warning('Skipping SpecStream research for outline generation: %s', research_error)
             return None
         except Exception as research_error:
             if is_provider_protocol_error(research_error):

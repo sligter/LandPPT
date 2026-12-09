@@ -26,6 +26,7 @@ from ..services.file_processor import FileProcessor
 from ..services.deep_research_service import DEEPResearchService
 from ..services.research_report_generator import ResearchReportGenerator
 from ..services.research.keenable_provider import KeenableSearchError
+from ..services.research.specstream_provider import SpecStreamAccessError, SpecStreamSearchError
 from ..core.config import ai_config, resolve_timeout_seconds
 from ..core.file_access import UnsafeFilePathError, validate_client_file_path
 from ..ai.providers import (
@@ -1201,13 +1202,52 @@ def _keenable_search_http_error(language: str) -> HTTPException:
     return HTTPException(status_code=502, detail=detail)
 
 
+async def _specstream_research_available(service) -> bool:
+    if service is None:
+        return False
+    try:
+        if not (await service.specstream_provider.get_status()).get("has_api_key"):
+            return False
+        return await service.get_ai_provider_async() is not None
+    except Exception as error:
+        logger.warning("SpecStream research unavailable: %s", type(error).__name__)
+        return False
+
+
+def _specstream_search_http_error(error: SpecStreamSearchError, language: str) -> HTTPException:
+    if isinstance(error, SpecStreamAccessError):
+        return HTTPException(status_code=502, detail=str(error))
+    detail = (
+        "SpecStream 搜索失败，请检查 API Key 或稍后重试。"
+        if language == "zh"
+        else "SpecStream search failed. Check your API key or try again later."
+    )
+    return HTTPException(status_code=502, detail=detail)
+
+
 @router.get("/research/status")
 async def get_research_status():
     """Get research service status"""
     try:
         user_id = current_user_id.get()
         research_service = get_research_service(user_id)
-        if await _selected_research_provider(research_service) == "keenable":
+        selected_provider = await _selected_research_provider(research_service)
+        if selected_provider == "specstream":
+            enhanced_service = get_enhanced_research_service(user_id)
+            specstream = await enhanced_service.specstream_provider.get_status() if enhanced_service else {}
+            return {
+                "available": await _specstream_research_available(enhanced_service),
+                "status": {
+                    "research_provider": "specstream",
+                    "max_results": specstream.get("max_results"),
+                },
+                "research_provider": "specstream",
+                "specstream_configured": specstream.get("has_api_key", False),
+                "tavily_configured": bool(ai_config.tavily_api_key),
+                "deepseek_configured": bool(ai_config.deepseek_api_key),
+            }
+
+        if selected_provider == "keenable":
             enhanced_service = get_enhanced_research_service(user_id)
             keenable = await enhanced_service.keenable_provider.get_status() if enhanced_service else {}
             return {
@@ -1247,8 +1287,11 @@ async def conduct_research(topic: str, language: str = "zh"):
     try:
         user_id = current_user_id.get()
         research_service = get_research_service(user_id)
-        if await _selected_research_provider(research_service) == "keenable":
+        selected_provider = await _selected_research_provider(research_service)
+        if selected_provider == "keenable":
             return await _conduct_keenable_research(topic, language, user_id)
+        if selected_provider == "specstream":
+            return await _conduct_specstream_research(topic, language, user_id)
 
         if not research_service or not research_service.is_available():
             raise HTTPException(
@@ -1288,6 +1331,8 @@ async def conduct_research(topic: str, language: str = "zh"):
         raise
     except KeenableSearchError as error:
         raise _keenable_search_http_error(language) from error
+    except SpecStreamSearchError as error:
+        raise _specstream_search_http_error(error, language) from error
     except Exception as e:
         logger.error(f"Error conducting research: {e}")
         raise HTTPException(status_code=500, detail=f"Research failed: {str(e)}")
@@ -1302,6 +1347,41 @@ async def _conduct_keenable_research(topic: str, language: str, user_id: Optiona
         )
 
     report = await enhanced_service.conduct_enhanced_research(topic, language, research_provider="keenable")
+
+    report_path = None
+    report_generator = get_enhanced_report_generator()
+    if report_generator:
+        try:
+            report_path = report_generator.save_report_to_file(report)
+        except Exception as save_error:
+            logger.warning(f"Failed to save research report: {save_error}")
+
+    return {
+        "success": True,
+        "report": {
+            "topic": report.topic,
+            "language": report.language,
+            "executive_summary": report.executive_summary,
+            "key_findings": report.key_findings,
+            "recommendations": report.recommendations,
+            "total_duration": report.total_duration,
+            "sources_count": len(report.sources),
+            "steps_count": len(report.steps)
+        },
+        "report_path": report_path,
+        "message": "Research completed successfully"
+    }
+
+async def _conduct_specstream_research(topic: str, language: str, user_id: Optional[int]):
+    """Run the standalone research page on the enhanced service when SpecStream is selected."""
+    enhanced_service = get_enhanced_research_service(user_id)
+    if not await _specstream_research_available(enhanced_service):
+        raise HTTPException(
+            status_code=503,
+            detail="Research service not available. Please check the selected research provider configuration."
+        )
+
+    report = await enhanced_service.conduct_enhanced_research(topic, language, research_provider="specstream")
 
     report_path = None
     report_generator = get_enhanced_report_generator()
@@ -1448,6 +1528,8 @@ async def conduct_enhanced_research(topic: str, language: str = "zh"):
         raise
     except KeenableSearchError as error:
         raise _keenable_search_http_error(language) from error
+    except SpecStreamSearchError as error:
+        raise _specstream_search_http_error(error, language) from error
     except Exception as e:
         logger.error(f"Enhanced research failed: {e}")
         raise HTTPException(status_code=500, detail=f"Enhanced research failed: {str(e)}")
