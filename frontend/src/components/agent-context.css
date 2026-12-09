@@ -1,0 +1,16 @@
+.agent-context-btn { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: var(--lp-muted); font: inherit; font-size: 11px; font-variant-numeric: tabular-nums; cursor: pointer; }
+.agent-context-btn:hover { background: var(--lp-hover); color: var(--lp-text); }
+.agent-context-btn:focus-visible { outline: 2px solid var(--lp-border-strong); outline-offset: 1px; }
+.agent-context-btn .ant-progress-circle-trail { stroke: var(--lp-border) !important; }
+.agent-context-btn .ant-progress-circle-path { stroke: var(--lp-secondary) !important; }
+.agent-context-btn.is-mid .ant-progress-circle-path { stroke: var(--lp-text) !important; }
+.agent-context-btn.is-high { color: var(--lp-danger); }
+.agent-context-btn.is-high .ant-progress-circle-path { stroke: var(--lp-danger) !important; }
+.agent-context-pop { display: flex; flex-direction: column; gap: 6px; width: 260px; font-size: 12px; }
+.agent-context-usage { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.agent-context-usage strong { font-size: 12px; }
+.agent-context-usage span { color: var(--lp-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.agent-context-pop .ant-progress { margin: 0; }
+.agent-context-pop label { margin-top: 4px; color: var(--lp-secondary); font-size: 11px; }
+.agent-context-note { margin: 0; color: var(--lp-muted); font-size: 11px; line-height: 1.6; }
+.ai-context-slot { display: inline-flex; order: 8; margin-left: auto; }

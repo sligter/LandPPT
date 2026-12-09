@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from .edit_agent import (
     AGENT_DEFAULT_ITERATIONS,
-    AGENT_MAX_ITERATIONS,
     AGENT_MIN_ITERATIONS,
     AgentRunHandle,
     AgentRunRegistry,
@@ -37,7 +36,6 @@ from .edit_agent import (
 
 __all__ = [
     "AGENT_DEFAULT_ITERATIONS",
-    "AGENT_MAX_ITERATIONS",
     "AGENT_MIN_ITERATIONS",
     "AgentRunHandle",
     "AgentRunRegistry",

@@ -20,6 +20,9 @@ class AgentRequest(BaseModel):
     project_revision: str = Field(min_length=64, max_length=64)
     indices: list[StrictInt] = Field(default_factory=list, max_length=MAX_PAGES)
     previous_task_id: str | None = Field(default=None, max_length=36)
+    # Context management: model window in tokens and the auto-compaction threshold.
+    context_window: StrictInt | None = Field(default=None, ge=8_000, le=2_000_000)
+    compact_threshold: float | None = Field(default=None, ge=0.3, le=0.95)
 
     @model_validator(mode="after")
     def valid_scope(self):
@@ -61,6 +64,8 @@ async def start_agent(
             body.indices,
             body.project_revision,
             body.previous_task_id,
+            context_window=body.context_window,
+            compact_threshold=body.compact_threshold,
         )
         task_id = run.id
     try:
@@ -96,6 +101,21 @@ async def read_agent(
             "task": service.public(await service.task(project_id, user.id, task_id)),
             "context": await service.context(project_id, user.id),
         }
+
+
+@router.get("/api/projects/{project_id}/agent/{task_id}/preview/{slide_index}")
+async def preview_agent_page(
+    project_id: str,
+    task_id: str,
+    slide_index: int,
+    response: Response,
+    user: User = Depends(get_current_user_required),
+):
+    response.headers["Cache-Control"] = "no-store"
+    async with AsyncSessionLocal() as session:
+        return await ProjectAgentService(session).preview(
+            project_id, user.id, task_id, slide_index
+        )
 
 
 @router.post("/api/projects/{project_id}/agent/{task_id}/cancel")

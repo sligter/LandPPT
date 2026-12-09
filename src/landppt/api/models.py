@@ -329,6 +329,8 @@ class GlobalMasterTemplateGenerateRequest(BaseModel):
     reference_image: Optional[ReferenceImageData] = Field(None, description="Reference image for multimodal generation (single, legacy)")
     reference_images: Optional[List[ReferenceImageData]] = Field(None, description="Multiple reference images (cover, title, TOC, transition, ending, etc.)")
     reference_pptx: Optional[ReferencePptxData] = Field(None, description="Reference PPTX for template extraction")
+    template_kind: Literal["single", "super"] = Field("single", description="single: one master page; super: multi-layout super template")
+    outline_text: Optional[str] = Field("", max_length=8000, description="Optional outline or content sample used to plan super template layouts")
 
 
 class TemplateSelectionRequest(BaseModel):
@@ -338,6 +340,10 @@ class TemplateSelectionRequest(BaseModel):
     template_mode: Optional[Literal["global", "default", "free"]] = Field(
         None,
         description="Template mode: global (selected template), default (system default), free (AI decides)"
+    )
+    free_template_kind: Optional[Literal["single", "super"]] = Field(
+        None,
+        description="Free template kind: single master page or multi-layout super template"
     )
 
 

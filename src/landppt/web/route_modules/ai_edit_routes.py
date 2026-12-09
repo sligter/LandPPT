@@ -34,6 +34,7 @@ from ...services.pdf_to_pptx_converter import get_pdf_to_pptx_converter
 from ...services.prompts.system_prompts import SystemPrompts
 from ...services.pyppeteer_pdf_converter import get_pdf_converter
 from ...utils.thread_pool import run_blocking_io, to_thread
+from ...services.image.visual_style import IMAGE_PROMPT_GUIDE, extract_visual_style, style_digest
 from .support import (
     _apply_no_store_headers,
     check_credits_for_operation,
@@ -1491,6 +1492,7 @@ async def ai_auto_generate_slide_images(
 项目场景：{request.project_scenario}
 幻灯片标题：{slide_title}
 幻灯片HTML内容：{slide_html[:1000]}...
+页面视觉风格（配图需与之融合）：{style_digest(extract_visual_style(slide_html)) or "从 HTML 自行判断"}
 
 可用图片来源：{enabled_sources_text}
 服务端默认图片来源：{selected_source.value}
@@ -1518,7 +1520,7 @@ AI生成图片可选尺寸（只能从中选择）：
             "keywords": "local/network搜索关键词；ai_generated可为空",
             "width": 1792,
             "height": 1024,
-            "generation_prompt": "仅ai_generated必填，英文，<=120词，无文字、Logo、水印",
+            "generation_prompt": "仅ai_generated必填，按下方生图提示词写法撰写的英文提示词",
             "position": "插入位置（如：标题下方、内容中间、页面右侧等）"
         }}
     ],
@@ -1531,7 +1533,9 @@ AI生成图片可选尺寸（只能从中选择）：
 - 如果不需要配图，needs_images=false，image_count=0，images=[]
 - 对 ai_generated 必须给出 width、height、generation_prompt；后续不会再调用LLM选择尺寸或生成提示词
 - 对 local/network 必须给出具体可搜索 keywords；后续不会再调用LLM生成关键词
-- 只返回合法JSON，不要使用markdown代码块。""")
+- 只返回合法JSON，不要使用markdown代码块。
+
+{IMAGE_PROMPT_GUIDE}""")
 
         analysis_response = await ai_provider.text_completion(
             prompt=analysis_prompt,

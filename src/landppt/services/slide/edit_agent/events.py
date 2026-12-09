@@ -14,6 +14,12 @@ RUN_STARTED = "run_started"
 PROTOCOL_CHANGED = "protocol_changed"
 TURN_STARTED = "turn_started"
 THINKING = "thinking"
+#: 推理流式片段（节流后）；本轮结束仍会发完整的 THINKING。
+THINKING_DELTA = "thinking_delta"
+#: 工具调用之间模型写给用户的说明文字（不是推理）。
+ASSISTANT_MESSAGE = "assistant_message"
+#: 上下文用量与压缩情况。
+CONTEXT = "context"
 TOOL_STARTED = "tool_started"
 TOOL_FINISHED = "tool_finished"
 DRAFT_UPDATED = "draft_updated"

@@ -23,14 +23,14 @@ export function TemplateMore({ name, items, disabled }: { name: string; items: M
 }
 
 // Keep the slide document at its original size; only scale its outer frame.
-export function TemplateFrame({ html, src, title }: { html?: string; src?: string; title: string }) {
+export function TemplateFrame({ html, src, title, interactive = false }: { html?: string; src?: string; title: string; interactive?: boolean }) {
   const holder = useRef<HTMLDivElement>(null); const [scale, setScale] = useState(0);
   useEffect(() => {
     const element = holder.current!;
     const observer = new ResizeObserver(() => setScale(element.clientWidth / 1280));
     observer.observe(element); return () => observer.disconnect();
   }, []);
-  return <div ref={holder} className="template-frame"><iframe className="template-preview-iframe" title={title} src={src} srcDoc={html} sandbox={html ? 'allow-scripts' : ''} tabIndex={-1} loading="lazy" style={{ transform: `scale(${scale})` }} /></div>;
+  return <div ref={holder} className={`template-frame${interactive ? ' is-interactive' : ''}`}><iframe className="template-preview-iframe" title={title} src={src} srcDoc={html} sandbox={html ? 'allow-scripts' : ''} tabIndex={interactive ? 0 : -1} loading="lazy" style={{ transform: `scale(${scale})` }} /></div>;
 }
 
 export function sampleHTML(html: string, title: string) {
@@ -68,7 +68,7 @@ export function TemplatePreview({ template, onClose, onSelect, selectLabel = '�
     {(template.description || template.manifest?.description) && <Typography.Paragraph type="secondary" ellipsis={{ rows: 3, expandable: true, symbol: '展开说明' }}>{template.description || template.manifest.description}</Typography.Paragraph>}
     {components.length > 0 && <Select aria-label="预览版式" className="template-preview-select" value={component} onChange={setComponent} options={components.map(item => ({ value: item.id, label: `${families[item.family] || item.family} · ${item.description}` }))} />}
     <div className={components.length ? 'template-detail-layout' : undefined}><div className="template-detail-main">
-    {error ? <Alert type="error" title={error} action={<Button onClick={() => setRetry(value => value + 1)}>重试</Button>} /> : components.length ? <TemplateFrame src={previewURL(component)} title="模板包版式预览" /> : html ? <TemplateFrame html={sampleHTML(html, template.template_name || '模板预览')} title="完整模板预览" /> : <div className="page-loading" role="status"><Spin />正在加载预览…</div>}
+    {error ? <Alert type="error" title={error} action={<Button onClick={() => setRetry(value => value + 1)}>重试</Button>} /> : components.length ? <TemplateFrame src={previewURL(component)} title="模板包版式预览" /> : html ? <TemplateFrame html={sampleHTML(html, template.template_name || '模板预览')} title="完整模板预览" interactive /> : <div className="page-loading" role="status"><Spin />正在加载预览…</div>}
     {components.length > 0 &&
       <div className="template-detail-pagination"><Button aria-label="上一个版式" icon={<LeftOutlined aria-hidden />} disabled={selectedIndex === 0} onClick={() => setComponent(components[selectedIndex - 1].id)} /><Typography.Text aria-live="polite">版式 {selectedIndex + 1} / {components.length} · {families[components[selectedIndex]?.family] || components[selectedIndex]?.family}</Typography.Text><Button aria-label="下一个版式" icon={<RightOutlined aria-hidden />} disabled={selectedIndex === components.length - 1} onClick={() => setComponent(components[selectedIndex + 1].id)} /></div>
     }</div>

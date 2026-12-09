@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, List
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from .draft import SlideDraft
 from .protocol import ToolProtocol
 from .schema import SlideEditAgentContext, SlideEditAgentRequest
 from .tools import SlideEditToolbox
+
+if TYPE_CHECKING:
+    from .images import AgentImageGenerator
 
 MAX_CONVERSATION_HISTORY_MESSAGES = 10
 MAX_CONVERSATION_HISTORY_TOTAL_CHARS = 6000
@@ -34,6 +37,19 @@ _BASE_SYSTEM_PROMPT = """你是 LandPPT 的幻灯片编辑 agent，通过工具�
 结束条件：草稿达到用户要求后，用用户所用的语言给出一句话总结（说明改了什么），
 不要再调用任何工具。总结会直接显示给用户，不要在里面粘贴 HTML。"""
 
+_IMAGE_TOOL_PROMPT = """
+
+配图（generate_image）：
+- 用户要求配图、换图、加插画或背景图时，先确定图片放在哪个区域及该区域宽高比，再从 image_generation.sizes 里选比例最接近的尺寸。
+- prompt 用英文写具体画面（主体、场景、构图、画风），写明主体位置与留白方向；明暗跟随页面底色，色调取自页面主色，主体背景渐隐到页面底色，不要纯白底。
+  系统会自动补上页面配色约束；页面已有图片时沿用同一画风。不要要求图中出现文字、Logo、水印。
+- 拿到 url 后再放进页面，让图片成为版面的一部分：主视觉贴边出血或占半幅，辅助图嵌入已有栏位；
+  新增用 insert_html 插入 <img src="url" style="width:100%;height:100%;object-fit:cover">，容器给明确宽高，按需用 mask-image 或与底色同色的渐变让边缘过渡；
+  替换已有图片用 set_attributes 改 src；做背景用 set_style 设置 background-image 与 background-size:cover，并叠加底色渐变保证文字对比度。
+  圆角、描边沿用页面已有组件，不加厚边框和浓投影。
+- SVG 页面用 <image href="url" x y width height preserveAspectRatio="xMidYMid slice"> 插入，不要用 HTML <img>。
+- 每张图都要真正用上；不要为同一位置反复出图，单次最多 image_generation.max_images_per_run 张。"""
+
 _TEXT_PROTOCOL_PROMPT = """
 当前 provider 不支持原生工具调用，改用 JSON 文本协议：每轮只输出一个 JSON 对象，
 不要输出其它内容、不要加解释文字。
@@ -48,18 +64,22 @@ _TEXT_PROTOCOL_PROMPT = """
 """
 
 
-def build_system_prompt(protocol: ToolProtocol) -> str:
+def build_system_prompt(protocol: ToolProtocol, image_generation: bool = False) -> str:
+    base = _BASE_SYSTEM_PROMPT + (_IMAGE_TOOL_PROMPT if image_generation else "")
     if protocol is ToolProtocol.NATIVE:
-        return _BASE_SYSTEM_PROMPT
-    reference = json.dumps(SlideEditToolbox.text_reference(), ensure_ascii=False, indent=2)
-    return _BASE_SYSTEM_PROMPT + "\n" + _TEXT_PROTOCOL_PROMPT + reference
+        return base
+    reference = json.dumps(
+        SlideEditToolbox.text_reference(image_generation), ensure_ascii=False, indent=2
+    )
+    return base + "\n" + _TEXT_PROTOCOL_PROMPT + reference
 
 
 def build_initial_context(
     context: SlideEditAgentContext,
     draft: SlideDraft,
     *,
-    max_iterations: int,
+    max_iterations: Optional[int],
+    image_generator: Optional["AgentImageGenerator"] = None,
 ) -> Dict[str, Any]:
     request = context.request
     html = draft.html
@@ -71,10 +91,13 @@ def build_initial_context(
         "slide_title": context.slide_data.get("title"),
         "slide_outline": context.slide_outline,
         "edit_mode": context.mode,
-        "max_iterations": max_iterations,
         "conversation_history": conversation_history_context(request),
         "vision": vision_context(request),
     }
+    if max_iterations:
+        payload["max_iterations"] = max_iterations
+    if image_generator is not None:
+        payload["image_generation"] = image_generator.describe()
 
     if context.mode == "element":
         payload["selected_element"] = {
@@ -99,9 +122,12 @@ def build_initial_user_message(
     context: SlideEditAgentContext,
     draft: SlideDraft,
     *,
-    max_iterations: int,
+    max_iterations: Optional[int],
+    image_generator: Optional["AgentImageGenerator"] = None,
 ) -> str:
-    payload = build_initial_context(context, draft, max_iterations=max_iterations)
+    payload = build_initial_context(
+        context, draft, max_iterations=max_iterations, image_generator=image_generator
+    )
     return (
         f"用户的最新编辑要求：{context.request.userRequest}\n\n"
         "以下是当前页面的上下文（JSON）：\n"
@@ -202,13 +228,18 @@ def build_messages(
     draft: SlideDraft,
     *,
     protocol: ToolProtocol,
-    max_iterations: int,
+    max_iterations: Optional[int],
+    image_generator: Optional["AgentImageGenerator"] = None,
 ) -> List[Any]:
     from .protocol import _message
 
     request = context.request
-    prompt = build_initial_user_message(context, draft, max_iterations=max_iterations)
-    messages = [_message("system", build_system_prompt(protocol))]
+    prompt = build_initial_user_message(
+        context, draft, max_iterations=max_iterations, image_generator=image_generator
+    )
+    messages = [
+        _message("system", build_system_prompt(protocol, image_generator is not None))
+    ]
 
     urls = vision_image_urls(request)
     if request.visionEnabled and urls:

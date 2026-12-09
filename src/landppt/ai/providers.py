@@ -148,6 +148,61 @@ def strip_think_content(content: str) -> str:
     return cleaned.strip()
 
 
+_THINK_TAG_RE = re.compile(r'[<＜【]\s*/?\s*think(?:ing)?[^>＞】]*[>＞】]', re.IGNORECASE)
+
+
+def split_think_content(content: str) -> Tuple[str, str]:
+    """Split ``content`` into (visible answer, inline reasoning from <think> blocks)."""
+    if not content:
+        return content or "", ""
+    reasoning = [_THINK_TAG_RE.sub('', match.group(0)).strip() for match in _THINK_BLOCK_RE.finditer(content)]
+    cleaned = _THINK_BLOCK_RE.sub('', content)
+    if not _THINK_OPEN_RE.search(cleaned):
+        lone = _THINK_LONE_CLOSE_RE.match(cleaned)
+        if lone:
+            reasoning.append(_THINK_TAG_RE.sub('', lone.group(0)).strip())
+            cleaned = cleaned[lone.end():]
+    return cleaned.strip(), "\n\n".join(part for part in reasoning if part)
+
+
+def _reasoning_text(value: Any) -> str:
+    """Normalize the reasoning shapes OpenAI-compatible gateways return."""
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, dict):
+        return _reasoning_text(value.get("text") or value.get("content") or value.get("summary"))
+    if isinstance(value, list):
+        return "\n".join(text for text in (_reasoning_text(item) for item in value) if text)
+    return ""
+
+
+def openai_delta_reasoning(delta: Any) -> str:
+    """Raw reasoning text of one streaming delta; whitespace is kept so chunks join correctly."""
+    extra = getattr(delta, "model_extra", None) or {}
+    for key in ("reasoning_content", "reasoning"):
+        value = getattr(delta, key, None)
+        if value is None and isinstance(extra, dict):
+            value = extra.get(key)
+        if isinstance(value, str) and value:
+            return value
+    return ""
+
+
+def openai_message_reasoning(message: Any) -> str:
+    """reasoning_content (DeepSeek, Qwen, Kimi, GLM, vLLM) or reasoning (OpenRouter-style)."""
+    extra = getattr(message, "model_extra", None) or {}
+    for key in ("reasoning_content", "reasoning"):
+        value = getattr(message, key, None)
+        if value is None and isinstance(extra, dict):
+            value = extra.get(key)
+        if value is None and isinstance(message, dict):
+            value = message.get(key)
+        text = _reasoning_text(value)
+        if text:
+            return text
+    return ""
+
+
 # OpenAI reasoning models (gpt-5.x and later, o1/o3/o4) answer 400 to a non-default
 # temperature/top_p, so those fields have to be left out of the request.
 _OPENAI_REASONING_MODEL_RE = re.compile(
@@ -175,6 +230,8 @@ def _openai_rejects_sampling(model: Any, reasoning_effort: Optional[str] = None)
 
 
 class OpenAIProvider(AIProvider):
+    #: chat_completion accepts ``on_reasoning`` and streams reasoning deltas to it.
+    streams_reasoning = True
     """OpenAI API provider"""
 
     SUPPORTED_REASONING_EFFORTS = {"none", "minimal", "low", "medium", "high", "xhigh", "max"}
@@ -293,6 +350,10 @@ class OpenAIProvider(AIProvider):
             openai_message["tool_call_id"] = message.tool_call_id
         if message.tool_calls:
             openai_message["tool_calls"] = message.tool_calls
+            # Thinking-mode gateways (DeepSeek, Kimi) expect their reasoning back on tool turns.
+            for block in message.reasoning_blocks or []:
+                if block.get("type") == "reasoning_content" and block.get("text"):
+                    openai_message["reasoning_content"] = block["text"]
 
         return openai_message
 
@@ -533,10 +594,15 @@ class OpenAIProvider(AIProvider):
 
         choice = response.choices[0]
         tool_calls = self._extract_openai_tool_calls(choice.message)
-        filtered_content = self._filter_think_content(choice.message.content or "")
+        filtered_content, inline_reasoning = split_think_content(choice.message.content or "")
+        field_reasoning = openai_message_reasoning(choice.message)
 
         return AIResponse(
             content=filtered_content,
+            reasoning=field_reasoning or inline_reasoning,
+            reasoning_blocks=(
+                [{"type": "reasoning_content", "text": field_reasoning}] if field_reasoning else []
+            ),
             model=response.model,
             usage=self._extract_usage(
                 response.usage,
@@ -547,6 +613,98 @@ class OpenAIProvider(AIProvider):
             finish_reason=choice.finish_reason,
             tool_calls=tool_calls,
             metadata={"provider": "openai", "transport": "chat_completions"},
+        )
+
+    async def _chat_completion_streaming_reasoning(
+        self,
+        config: Dict[str, Any],
+        openai_messages: List[Dict[str, Any]],
+        on_reasoning: Any,
+    ) -> AIResponse:
+        """Stream a (possibly tool-calling) completion so reasoning reaches the UI as it is written.
+
+        Tool-call fragments are accumulated by index. If the stream fails before any chunk
+        arrived (e.g. the gateway rejects SSE), the request is retried without streaming.
+        """
+        from .streaming_completion import _is_fallback_eligible
+
+        request = self._build_chat_completions_request(dict(config), openai_messages, stream=True)
+        request["stream_options"] = {"include_usage": True}
+        received = False
+        content_parts: List[str] = []
+        reasoning_parts: List[str] = []
+        calls: Dict[int, Dict[str, Any]] = {}
+        usage: Dict[str, int] = {}
+        finish_reason: Optional[str] = None
+        model = request.get("model") or self.model
+        try:
+            stream = await self.client.chat.completions.create(**request)
+            try:
+                async for chunk in stream:
+                    received = True
+                    model = getattr(chunk, "model", None) or model
+                    raw_usage = getattr(chunk, "usage", None)
+                    if raw_usage is not None:
+                        usage = self._extract_usage(
+                            raw_usage,
+                            prompt_key="prompt_tokens",
+                            completion_key="completion_tokens",
+                            total_key="total_tokens",
+                        )
+                    for choice in getattr(chunk, "choices", None) or []:
+                        if getattr(choice, "index", 0) != 0:
+                            continue
+                        delta = choice.delta
+                        reasoning = openai_delta_reasoning(delta)
+                        if reasoning:
+                            reasoning_parts.append(reasoning)
+                            await on_reasoning(reasoning)
+                        if getattr(delta, "content", None):
+                            content_parts.append(delta.content)
+                        for call in getattr(delta, "tool_calls", None) or []:
+                            slot = calls.setdefault(
+                                getattr(call, "index", 0) or 0,
+                                {"id": "", "type": "function", "function": {"name": "", "arguments": ""}},
+                            )
+                            if getattr(call, "id", None):
+                                slot["id"] = call.id
+                            function = getattr(call, "function", None)
+                            if function is not None:
+                                if getattr(function, "name", None):
+                                    slot["function"]["name"] += function.name
+                                if getattr(function, "arguments", None):
+                                    slot["function"]["arguments"] += function.arguments
+                        if getattr(choice, "finish_reason", None):
+                            finish_reason = choice.finish_reason
+            finally:
+                close = getattr(stream, "close", None)
+                if close is not None:
+                    await close()
+        except Exception as exc:
+            if received or not _is_fallback_eligible(exc):
+                raise
+            logger.warning(
+                "Reasoning stream failed before first chunk (%s: %s); retrying without streaming",
+                type(exc).__name__, exc,
+            )
+            return await self._chat_completion_via_chat_completions(dict(config), openai_messages)
+
+        content, inline_reasoning = split_think_content("".join(content_parts))
+        field_reasoning = "".join(reasoning_parts).strip()
+        tool_calls = [calls[index] for index in sorted(calls)]
+        for call in tool_calls:
+            call["function"]["arguments"] = call["function"]["arguments"] or "{}"
+        return AIResponse(
+            content=content,
+            reasoning=field_reasoning or inline_reasoning,
+            reasoning_blocks=(
+                [{"type": "reasoning_content", "text": field_reasoning}] if field_reasoning else []
+            ),
+            model=model,
+            usage=usage,
+            finish_reason=finish_reason or "stop",
+            tool_calls=tool_calls,
+            metadata={"provider": "openai", "transport": "chat_completions", "streamed": True},
         )
 
     async def _chat_completion_via_responses(
@@ -562,8 +720,17 @@ class OpenAIProvider(AIProvider):
         if finish_reason is None and getattr(response, "status", None) == "completed":
             finish_reason = "stop"
 
+        summaries: List[str] = []
+        for item in getattr(response, "output", None) or []:
+            if getattr(item, "type", None) == "reasoning":
+                summaries.extend(
+                    getattr(part, "text", "") or "" for part in getattr(item, "summary", None) or []
+                )
+        visible, inline_reasoning = split_think_content(response.output_text or "")
+
         return AIResponse(
-            content=self._filter_think_content(response.output_text or ""),
+            content=visible,
+            reasoning="\n\n".join(text for text in summaries if text) or inline_reasoning,
             model=response.model,
             usage=self._extract_usage(
                 getattr(response, "usage", None),
@@ -587,6 +754,7 @@ class OpenAIProvider(AIProvider):
         if not self.client:
             raise RuntimeError("OpenAI client not available")
 
+        on_reasoning = kwargs.pop("on_reasoning", None)
         config = self._merge_config(**kwargs)
         use_responses_api = self._should_use_responses_api(config) and not config.get("tools")
         started = time.monotonic()
@@ -597,6 +765,10 @@ class OpenAIProvider(AIProvider):
                 return await self._chat_completion_via_responses(config, responses_input)
 
             openai_messages = [self._convert_message_to_openai(msg) for msg in messages]
+            if on_reasoning is not None:
+                return await self._chat_completion_streaming_reasoning(
+                    config, openai_messages, on_reasoning
+                )
             return await self._chat_completion_via_chat_completions(config, openai_messages)
 
         except Exception as e:
@@ -735,8 +907,25 @@ def _claude_rejects_temperature(model: Any) -> bool:
     return isinstance(model, str) and _CLAUDE_FIXED_SAMPLING_RE.search(model) is not None
 
 
+# Models that take ``thinking: {type: "adaptive"}`` (Claude 4.6 and later). Older models only
+# accept a fixed budget, so they keep running with effort alone.
+_CLAUDE_ADAPTIVE_THINKING_RE = re.compile(
+    r"claude-(?:(?:opus|sonnet)-4-(?:[6-9]|[1-9]\d)(?!\d)"
+    r"|(?:opus|sonnet|haiku|fable|mythos)-(?:[5-9]|[1-9]\d)(?!\d)"
+    r"|mythos-preview)",
+    re.IGNORECASE,
+)
+
+
+def _claude_supports_adaptive_thinking(model: Any) -> bool:
+    return isinstance(model, str) and _CLAUDE_ADAPTIVE_THINKING_RE.search(model) is not None
+
+
 class AnthropicProvider(AIProvider):
     """Anthropic Claude API provider"""
+
+    #: chat_completion accepts ``on_reasoning`` and streams thinking deltas to it.
+    streams_reasoning = True
 
     SUPPORTED_REASONING_EFFORTS = {"low", "medium", "high", "xhigh", "max"}
 
@@ -787,6 +976,12 @@ class AnthropicProvider(AIProvider):
             or "high"
         )
         request_kwargs["output_config"] = {"effort": effort}
+        if _claude_supports_adaptive_thinking(request_kwargs.get("model")):
+            # "summarized" returns readable reasoning; the default ("omitted") leaves it empty.
+            request_kwargs["thinking"] = {"type": "adaptive", "display": "summarized"}
+            # Sampling parameters are not accepted together with thinking.
+            request_kwargs.pop("temperature", None)
+            request_kwargs.pop("top_p", None)
 
     def _split_system_messages(self, messages: List[AIMessage]):
         """Split messages into (system text, Anthropic messages), joining every system message."""
@@ -817,6 +1012,10 @@ class AnthropicProvider(AIProvider):
 
         if message.tool_calls:
             content_parts: List[Dict[str, Any]] = []
+            # Thinking blocks must precede tool_use and be replayed unchanged (with signatures).
+            for block in message.reasoning_blocks or []:
+                if block.get("type") in ("thinking", "redacted_thinking"):
+                    content_parts.append(dict(block))
             if isinstance(message.content, str) and message.content:
                 content_parts.append({"type": "text", "text": message.content})
             for call in message.tool_calls:
@@ -896,6 +1095,21 @@ class AnthropicProvider(AIProvider):
             )
         return converted or None
 
+    @staticmethod
+    def _anthropic_thinking_blocks(response: Any) -> List[Dict[str, Any]]:
+        blocks: List[Dict[str, Any]] = []
+        for part in getattr(response, "content", None) or []:
+            part_type = getattr(part, "type", None)
+            if part_type == "thinking":
+                blocks.append({
+                    "type": "thinking",
+                    "thinking": getattr(part, "thinking", "") or "",
+                    "signature": getattr(part, "signature", "") or "",
+                })
+            elif part_type == "redacted_thinking":
+                blocks.append({"type": "redacted_thinking", "data": getattr(part, "data", "") or ""})
+        return blocks
+
     def _extract_anthropic_response(self, response: Any) -> tuple[str, List[Dict[str, Any]], str, Dict[str, int]]:
         text_parts: List[str] = []
         tool_calls: List[Dict[str, Any]] = []
@@ -933,6 +1147,7 @@ class AnthropicProvider(AIProvider):
         if not self.client:
             raise RuntimeError("Anthropic client not available")
 
+        on_reasoning = kwargs.pop("on_reasoning", None)
         config = self._merge_config(**kwargs)
 
         # 使用流式响应来避免 SDK 的 10 分钟超时限制
@@ -962,10 +1177,28 @@ class AnthropicProvider(AIProvider):
             self._apply_reasoning_config(request_kwargs, config)
 
             try:
-                response = await self.client.messages.create(**request_kwargs)
+                if on_reasoning is not None and hasattr(self.client.messages, "stream"):
+                    # Stream so thinking shows while Claude works; the final message is the same.
+                    async with self.client.messages.stream(**request_kwargs) as stream:
+                        async for event in stream:
+                            delta = getattr(event, "delta", None)
+                            if (
+                                getattr(event, "type", None) == "content_block_delta"
+                                and getattr(delta, "type", None) == "thinking_delta"
+                                and getattr(delta, "thinking", None)
+                            ):
+                                await on_reasoning(delta.thinking)
+                        response = await stream.get_final_message()
+                else:
+                    response = await self.client.messages.create(**request_kwargs)
                 content, tool_calls, finish_reason, usage = self._extract_anthropic_response(response)
+                thinking_blocks = self._anthropic_thinking_blocks(response)
                 return AIResponse(
                     content=content,
+                    reasoning="\n\n".join(
+                        block["thinking"] for block in thinking_blocks if block.get("thinking")
+                    ),
+                    reasoning_blocks=thinking_blocks,
                     model=getattr(response, "model", None) or config.get("model", self.model),
                     usage=usage,
                     finish_reason=finish_reason,
@@ -978,10 +1211,15 @@ class AnthropicProvider(AIProvider):
 
         try:
             full_content = ""
+            full_reasoning = ""
             stream_meta: Dict[str, Any] = {}
             async for kind, value in self._stream_chat_events(messages, **kwargs):
                 if kind == "text":
                     full_content += value
+                elif kind == "thinking":
+                    full_reasoning += value
+                    if on_reasoning is not None:
+                        await on_reasoning(value)
                 else:
                     stream_meta = value
 
@@ -989,6 +1227,7 @@ class AnthropicProvider(AIProvider):
             output_tokens = int(stream_meta.get("output_tokens") or 0)
             return AIResponse(
                 content=full_content,
+                reasoning=full_reasoning.strip(),
                 model=config.get("model", self.model),
                 usage={
                     "prompt_tokens": input_tokens,
@@ -1119,7 +1358,9 @@ class AnthropicProvider(AIProvider):
                                         event_data = json.loads(data)
                                         if event_data.get('type') == 'content_block_delta':
                                             delta = event_data.get('delta', {})
-                                            if delta.get('type') == 'text_delta':
+                                            if delta.get('type') == 'thinking_delta' and delta.get('thinking'):
+                                                yield ("thinking", delta['thinking'])
+                                            elif delta.get('type') == 'text_delta':
                                                 text = delta.get('text', '')
                                                 if text:
                                                     yielded_text = True
@@ -1161,6 +1402,9 @@ class AnthropicProvider(AIProvider):
         except Exception as e:
             logger.error(f"Anthropic streaming API error: {e}")
             raise
+
+# Gemini models that think and can return thought summaries (2.5 and later).
+_GEMINI_THINKING_MODEL_RE = re.compile(r"gemini-(?:2\.5|[3-9])", re.IGNORECASE)
 
 # Placeholder ids for function calls Gemini returned without one; never sent back to the API.
 _GEMINI_SYNTHETIC_CALL_ID = "gemini-tool-call-"
@@ -1347,7 +1591,10 @@ class GoogleProvider(AIProvider):
                 # Prefer the modern structure: candidate.content.parts[].text
                 candidate_content = candidate.get("content") or {}
                 candidate_parts = candidate_content.get("parts") or []
-                texts = [p.get("text", "") for p in candidate_parts if isinstance(p, dict) and p.get("text")]
+                texts = [
+                    p.get("text", "") for p in candidate_parts
+                    if isinstance(p, dict) and p.get("text") and not p.get("thought")
+                ]
                 if texts:
                     content = "".join(texts)
                 else:
@@ -1370,6 +1617,17 @@ class GoogleProvider(AIProvider):
             return "[内容被安全过滤器阻止]", str(block_reason), usage
 
         return content, str(finish_reason), usage
+
+    @staticmethod
+    def _extract_rest_thoughts(data: Dict[str, Any]) -> str:
+        try:
+            candidate = (data.get("candidates") or [{}])[0] or {}
+            parts = (candidate.get("content") or {}).get("parts") or []
+            return "".join(
+                p.get("text", "") for p in parts if isinstance(p, dict) and p.get("thought") and p.get("text")
+            ).strip()
+        except Exception:
+            return ""
 
     @staticmethod
     def _gemini_sdk_usage(response: Any) -> Dict[str, int]:
@@ -1698,6 +1956,8 @@ class GoogleProvider(AIProvider):
             if google_model_accepts_sampling_params(model):
                 generation_config["temperature"] = config.get("temperature", 0.7)
                 generation_config["topP"] = config.get("top_p", 1.0)
+            if _GEMINI_THINKING_MODEL_RE.search(str(model)):
+                generation_config["thinkingConfig"] = {"includeThoughts": True}
 
             prompt_text = self._messages_to_plaintext_prompt(messages)
             data = await self._rest_generate_content(
@@ -1713,6 +1973,7 @@ class GoogleProvider(AIProvider):
             content, finish_reason, usage = self._extract_rest_text(data)
             return AIResponse(
                 content=content,
+                reasoning=self._extract_rest_thoughts(data),
                 model=model,
                 usage=usage,
                 finish_reason=finish_reason,
@@ -1978,7 +2239,8 @@ class OllamaProvider(AIProvider):
             )
             
             response_message = response.get("message", {}) or {}
-            content = response_message.get("content", "") or ""
+            content, inline_reasoning = split_think_content(response_message.get("content", "") or "")
+            reasoning = _reasoning_text(response_message.get("thinking")) or inline_reasoning
             tool_calls = self._extract_ollama_tool_calls(response_message)
             
             prompt_tokens = response.get("prompt_eval_count")
@@ -1997,6 +2259,7 @@ class OllamaProvider(AIProvider):
 
             return AIResponse(
                 content=content,
+                reasoning=reasoning,
                 model=config.get("model", self.model),
                 usage=usage,
                 finish_reason=response.get("done_reason") or "stop",

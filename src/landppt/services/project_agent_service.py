@@ -86,6 +86,9 @@ class ProjectAgentService:
         indices,
         project_revision,
         previous_task_id=None,
+        *,
+        context_window=None,
+        compact_threshold=None,
     ):
         project = await self.project(project_id, user_id, lock=True)
         if _project_revision(project) != project_revision:
@@ -128,6 +131,8 @@ class ProjectAgentService:
                 "indices": indices,
                 "previous_summary": previous,
                 "project_revision": _project_revision(project),
+                "context_window": context_window,
+                "compact_threshold": compact_threshold,
             },
         )
         self.session.add(run)
@@ -172,6 +177,32 @@ class ProjectAgentService:
             "result": result,
             "error": "任务失败，请重试；页面未修改" if task.error else "",
             "cancel_requested": task.locked_by == "cancel_requested",
+        }
+
+    async def preview(self, project_id, user_id, task_id, slide_index):
+        """Current and proposed HTML of one changed page, for a visual before/after preview.
+
+        Status polling omits page HTML to stay light; the preview loads one page on demand.
+        """
+        project = await self.project(project_id, user_id)
+        task = await self.task(project_id, user_id, task_id)
+        proposal = next(
+            (
+                page
+                for page in (task.result or {}).get("pages", [])
+                if isinstance(page, dict) and page.get("slide_index") == slide_index
+            ),
+            None,
+        )
+        if proposal is None or not proposal.get("html_content"):
+            raise HTTPException(404, "这一页没有修改预览")
+        pages, _ = await self.pages(project)
+        return {
+            "slide_index": slide_index,
+            "title": proposal.get("title", ""),
+            "before": (pages.get(slide_index) or {}).get("html_content", ""),
+            "after": proposal["html_content"],
+            "applied": task.locked_by == "applied",
         }
 
     async def cancel(self, project_id, user_id, task_id):

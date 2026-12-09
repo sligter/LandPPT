@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { Alert, App, Button, Card, Empty, Form, Input, Modal, Pagination, Select, Space, Spin, Tabs, Tag, Upload } from 'antd';
+import { Alert, App, Button, Card, Empty, Form, Input, Modal, Pagination, Segmented, Select, Space, Spin, Tabs, Tag, Upload } from 'antd';
 import { CheckOutlined, PlusOutlined, ReloadOutlined, UploadOutlined } from '@ant-design/icons';
 import { request, type ApiData } from '../api';
 import { useAdminActions } from '../components/admin-data';
@@ -56,7 +56,7 @@ export default function Templates({ data }: { data: ApiData }) {
     try {
       if (!data.projectId) throw new Error('无法获取项目 ID，请从项目列表重新进入。');
       const project = encodeURIComponent(data.projectId);
-      await request(`/api/projects/${project}/${pkg ? 'template-package' : 'select-template'}`, 'POST', pkg ? { version_id: pkg.id, options } : { project_id: data.projectId, selected_template_id: template?.id ?? null, template_mode: template?.free ? 'free' : template ? 'global' : 'default' });
+      await request(`/api/projects/${project}/${pkg ? 'template-package' : 'select-template'}`, 'POST', pkg ? { version_id: pkg.id, options } : { project_id: data.projectId, selected_template_id: template?.id ?? null, template_mode: template?.free ? 'free' : template ? 'global' : 'default', ...(template?.free ? { free_template_kind: template.kind === 'super' ? 'super' : 'single' } : {}) });
       location.href = `/projects/${project}/todo-editor?auto_start=true`;
     } catch (reason) { setError((reason as Error).message); locked.current = false; setBusy(false); }
   }
@@ -77,7 +77,10 @@ function RegularTemplates({ selecting, isAdmin, busy, selected, onSelect, onStar
   const disabled = busy || working || actions.pending;
   async function perform(task: () => Promise<void>) { if (lock.current) return; lock.current = true; setWorking(true); setError(''); try { await task(); } catch (reason) { setError((reason as Error).message); } finally { lock.current = false; setWorking(false); } }
   async function changed(url: string, method: string, body?: ApiData) { await actions.run(url, method, body); await state.refresh(); }
-  const free = { free: true, template_name: '自由模板 · AI 设计', description: 'AI 根据大纲设计专属风格、配色与版式' };
+  const [freeKind, setFreeKind] = useState<'single' | 'super'>(selected?.free && selected.kind === 'super' ? 'super' : 'single');
+  const free = freeKind === 'super'
+    ? { free: true, kind: 'super', template_name: '超级模板 · AI 设计', description: 'AI 按大纲设计多版式母版组：封面、目录、过渡、多种内容版式与结尾，统一字体与主题，可内嵌配图' }
+    : { free: true, kind: 'single', template_name: '自由模板 · AI 设计', description: 'AI 根据大纲设计专属风格、配色与版式' };
   async function importFile(file: File) {
     await perform(async () => {
       const content = await file.text(); const lower = file.name.toLowerCase();
@@ -105,7 +108,7 @@ function RegularTemplates({ selecting, isAdmin, busy, selected, onSelect, onStar
     {(state.error || error || actions.error) && <Alert type="error" className="page-error" title={state.error || error || actions.error} action={state.error ? <Button onClick={() => state.refresh()}>重试</Button> : undefined} />}
     {state.loading && <p role="status"><Spin size="small" /> 正在加载模板…</p>}
     <div className="template-grid">
-      {selecting && <Card className={`template-card template-free-card${selected?.free ? ' is-selected' : ''}`} size="small"><div className="template-free-preview"><PlusOutlined aria-hidden /><strong>从大纲开始设计</strong><span>专属风格 · AI 自动设计</span></div><h2>{free.template_name}</h2><p className="template-description">{free.description}</p><div className="template-card-actions"><Button aria-pressed={!!selected?.free} disabled={disabled} onClick={() => onSelect(free)}>{selected?.free ? '已选择' : '选择自由模板'}</Button><Button type="primary" disabled={disabled} onClick={() => { onSelect(free); onStart(free); }}>选择并开始</Button></div></Card>}
+      {selecting && <Card className={`template-card template-free-card${selected?.free ? ' is-selected' : ''}`} size="small"><div className="template-free-preview"><PlusOutlined aria-hidden /><strong>从大纲开始设计</strong><span>专属风格 · AI 自动设计</span></div><h2>{free.template_name}</h2><p className="template-description">{free.description}</p><Segmented block size="small" aria-label="自由模板类型" value={freeKind} disabled={disabled} onChange={value => { const kind = value as 'single' | 'super'; setFreeKind(kind); if (selected?.free) onSelect({ ...free, kind, template_name: kind === 'super' ? '超级模板 · AI 设计' : '自由模板 · AI 设计' }); }} options={[{ value: 'single', label: '单页母版' }, { value: 'super', label: '超级模板' }]} /><div className="template-card-actions"><Button aria-pressed={!!selected?.free} disabled={disabled} onClick={() => onSelect(free)}>{selected?.free ? '已选择' : '选择自由模板'}</Button><Button type="primary" disabled={disabled} onClick={() => { onSelect(free); onStart(free); }}>选择并开始</Button></div></Card>}
       {state.rows.map(template => {
         const owned = template.user_id != null; const editable = isAdmin || owned; const defaultTemplate = state.defaultId ? Number(template.id) === state.defaultId : !!template.is_default;
         const menu = [

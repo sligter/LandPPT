@@ -291,6 +291,8 @@ async def generate_template_with_ai(
             reference_image=reference_image_data,
             reference_images=reference_images_data or None,
             reference_pptx=reference_pptx_data,
+            template_kind=request.template_kind,
+            outline_text=request.outline_text or "",
         )
 
         async def consume_credits():

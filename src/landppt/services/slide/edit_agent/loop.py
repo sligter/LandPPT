@@ -14,12 +14,15 @@
 from __future__ import annotations
 
 import logging
+import time
 from typing import Any, Dict, List, Optional
 
 from . import events
 from .draft import SlideDraft
 from .events import AgentEventEmitter, EventCallback
 from .html_safety import compute_slide_html_hash, validate_slide_html
+from .context import ContextManager, ContextSettings
+from .images import AgentImageGenerator
 from .prompt import build_messages
 from .protocol import (
     AgentTurn,
@@ -45,6 +48,9 @@ from .schema import (
 from .tools import SlideEditToolbox
 
 logger = logging.getLogger(__name__)
+
+#: 推理片段的最短推送间隔；本轮结束时 THINKING 会带上完整文本。
+_REASONING_FLUSH_SECONDS = 0.12
 
 #: 单条 draft_updated 事件里内联 HTML 的上限，超了就只报版本号。
 _DRAFT_HTML_STREAM_LIMIT = 400_000
@@ -73,16 +79,23 @@ class SlideEditAgentRun:
         *,
         event_callback: Optional[EventCallback] = None,
         handle: Optional[AgentRunHandle] = None,
+        image_generator: Optional[AgentImageGenerator] = None,
     ):
         self.context = context
         self.user_ppt_service = user_ppt_service
         self.handle = handle
+        self.image_generator = image_generator
         self.emitter = AgentEventEmitter(context.run_id, event_callback)
         self.max_iterations = coerce_agent_max_iterations(context.request.maxIterations)
         self.role = _provider_role(context.request)
         self.draft = SlideDraft(context.base_html)
-        self.toolbox = SlideEditToolbox(context, self.draft)
+        self.toolbox = SlideEditToolbox(context, self.draft, image_generator)
         self._iterations_used = 0
+        self.context_manager = ContextManager(
+            ContextSettings.from_values(
+                context.request.contextWindow, context.request.compactThreshold
+            )
+        )
 
     # ------------------------------------------------------------------
     # 入口
@@ -99,7 +112,7 @@ class SlideEditAgentRun:
             protocol=protocol.value,
             maxIterations=self.max_iterations,
             baseHash=self.draft.base_hash,
-            tools=SlideEditToolbox.tool_names(),
+            tools=SlideEditToolbox.tool_names(self.image_generator is not None),
         )
 
         try:
@@ -121,7 +134,7 @@ class SlideEditAgentRun:
 
     def _reset_draft(self) -> None:
         self.draft = SlideDraft(self.context.base_html)
-        self.toolbox = SlideEditToolbox(self.context, self.draft)
+        self.toolbox = SlideEditToolbox(self.context, self.draft, self.image_generator)
         self._iterations_used = 0
 
     # ------------------------------------------------------------------
@@ -130,25 +143,37 @@ class SlideEditAgentRun:
     async def _drive(self, protocol: ToolProtocol) -> SlideEditRunResult:
         adapter = self._build_adapter(protocol)
         executed_tool = False
+        iteration = 0
 
-        for iteration in range(1, self.max_iterations + 1):
+        while True:
+            iteration += 1
+            if self.max_iterations and iteration > self.max_iterations:
+                return await self._finish("max_iterations", self.max_iterations)
             if self._cancelled():
                 return await self._finish("cancelled", iteration - 1)
 
             self._iterations_used = iteration
             await self.emitter.emit(events.TURN_STARTED, iteration=iteration)
 
+            adapter.on_reasoning = self._reasoning_relay(iteration)
             turn = await self._next_turn(adapter, iteration, executed_tool)
+            await self._emit_context(adapter, iteration)
+
+            if turn.reasoning:
+                await self.emitter.emit(events.THINKING, iteration=iteration, text=turn.reasoning)
 
             if turn.malformed:
-                if executed_tool or iteration >= self.max_iterations:
+                last_allowed = bool(self.max_iterations) and iteration >= self.max_iterations
+                if executed_tool or last_allowed:
                     return await self._finish("completed", iteration, summary=turn.text)
                 adapter.record_turn(turn)
                 adapter.record_correction(_MALFORMED_TEXT_TURN_HINT)
                 continue
 
-            if turn.text:
-                await self.emitter.emit(events.THINKING, iteration=iteration, text=turn.text)
+            if turn.text and turn.tool_calls:
+                await self.emitter.emit(
+                    events.ASSISTANT_MESSAGE, iteration=iteration, text=turn.text
+                )
 
             adapter.record_turn(turn)
 
@@ -162,7 +187,25 @@ class SlideEditAgentRun:
                 if self._cancelled():
                     return await self._finish("cancelled", iteration)
 
-        return await self._finish("max_iterations", self.max_iterations)
+    def _reasoning_relay(self, iteration: int):
+        """Forward streamed reasoning in small batches so the UI can update one line live."""
+        state = {"buffer": "", "last": 0.0}
+
+        async def relay(text: str) -> None:
+            state["buffer"] += text
+            now = time.monotonic()
+            if now - state["last"] >= _REASONING_FLUSH_SECONDS:
+                state["last"] = now
+                chunk, state["buffer"] = state["buffer"], ""
+                await self.emitter.emit(events.THINKING_DELTA, iteration=iteration, text=chunk)
+
+        return relay
+
+    async def _emit_context(self, adapter: ProtocolAdapter, iteration: int) -> None:
+        payload = dict(adapter.context.snapshot())
+        if adapter.last_compaction:
+            payload["compaction"] = adapter.last_compaction
+        await self.emitter.emit(events.CONTEXT, iteration=iteration, **payload)
 
     async def _protocol_key(self) -> str:
         """协议能力表的键：provider + model。取不到就当未知，走默认 NATIVE。"""
@@ -185,11 +228,17 @@ class SlideEditAgentRun:
             self.draft,
             protocol=protocol,
             max_iterations=self.max_iterations,
+            image_generator=self.image_generator,
         )
         chat = self._chat_fn()
         if protocol is ToolProtocol.NATIVE:
-            return NativeToolProtocolAdapter(chat, messages, SlideEditToolbox.native_schemas())
-        return TextToolProtocolAdapter(chat, messages)
+            return NativeToolProtocolAdapter(
+                chat,
+                messages,
+                SlideEditToolbox.native_schemas(self.image_generator is not None),
+                self.context_manager,
+            )
+        return TextToolProtocolAdapter(chat, messages, self.context_manager)
 
     def _chat_fn(self):
         async def chat(**kwargs: Any):
@@ -237,7 +286,7 @@ class SlideEditAgentRun:
         )
 
         try:
-            result = self.toolbox.execute(call.name, call.arguments)
+            result = await self.toolbox.aexecute(call.name, call.arguments)
         except Exception as exc:  # noqa: BLE001
             await self.emitter.emit_error(exc, phase="tool", iteration=iteration, tool=call.name)
             setattr(exc, "_slide_edit_error_emitted", True)
@@ -357,11 +406,14 @@ class SlideEditAgentService:
         handle: Optional[AgentRunHandle] = None,
     ) -> SlideEditRunResult:
         context = SlideEditAgentContext.from_request(request)
+        user_id = getattr(user_ppt_service, "user_id", None)
+        image_generator = await AgentImageGenerator.for_user(user_id)
         run = SlideEditAgentRun(
             context,
             user_ppt_service,
             event_callback=event_callback,
             handle=handle,
+            image_generator=image_generator,
         )
         return await run.execute()
 

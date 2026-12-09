@@ -711,6 +711,7 @@ h2 { margin: 0; font-size: 16px; font-weight: 600; }
 .template-card-action-row > .ant-btn-icon-only { flex: 0 0 32px; }
 .template-frame { width: 100%; aspect-ratio: 16/9; overflow: hidden; position: relative; background: var(--lp-elevated); }
 .template-frame iframe { display: block; border: 0; width: 1280px; height: 720px; transform-origin: top left; pointer-events: none; }
+.template-frame.is-interactive iframe { pointer-events: auto; }
 .template-preview-select { width: 100%; margin-bottom: 12px; }
 .template-preview-fallback { aspect-ratio: 16/9; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 8px; background: var(--lp-elevated); color: var(--lp-secondary); }
 .template-free-preview { aspect-ratio: 16/9; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 12px; background: var(--lp-elevated); margin: -12px -12px 12px; color: var(--lp-text); }

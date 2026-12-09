@@ -37,6 +37,9 @@ class AIMessage(BaseModel):
     name: Optional[str] = None
     tool_calls: Optional[List[Dict[str, Any]]] = None
     tool_call_id: Optional[str] = None
+    # Provider-native reasoning blocks of an assistant turn (Anthropic thinking blocks with
+    # signatures, OpenAI-compatible reasoning_content). Replayed unchanged on tool-use turns.
+    reasoning_blocks: Optional[List[Dict[str, Any]]] = None
 
 class AIResponse(BaseModel):
     """AI response model"""
@@ -46,6 +49,9 @@ class AIResponse(BaseModel):
     finish_reason: Optional[str] = None
     tool_calls: List[Dict[str, Any]] = Field(default_factory=list)
     metadata: Dict[str, Any] = Field(default_factory=dict)
+    # Model reasoning as returned by the provider (raw or summarized); empty when none.
+    reasoning: str = ""
+    reasoning_blocks: List[Dict[str, Any]] = Field(default_factory=list)
 
 class AIProvider(ABC):
     """Abstract base class for AI providers"""

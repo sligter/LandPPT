@@ -16,6 +16,7 @@ from fastapi.responses import StreamingResponse
 from ...auth.middleware import get_current_user_required
 from ...database.models import User
 from ..responses import ClosingStreamingResponse, with_sse_heartbeat
+from ...services.template.super_template import is_super_template, with_super_tag
 from .support import (
     check_credits_for_operation,
     consume_credits_for_operation,
@@ -88,6 +89,7 @@ async def get_project_free_template(
             }
 
         return {
+            "template_kind": metadata.get("free_template_kind") or "single",
             "success": True,
             "enabled": is_free_mode,
             "active_mode": is_free_mode,
@@ -123,6 +125,10 @@ async def generate_project_free_template(
             payload = {}
 
         force = bool(payload.get("force", False))
+        requested_kind = payload.get("template_kind")
+        stream_options = {"force": force}
+        if requested_kind in ("single", "super"):
+            stream_options["template_kind"] = requested_kind
         accept = (request.headers.get("accept") or "").lower()
         stream_flag = payload.get("stream")
         want_stream = True if stream_flag is None else bool(stream_flag)
@@ -139,6 +145,12 @@ async def generate_project_free_template(
             raise HTTPException(status_code=400, detail="Project is not using free template mode")
 
         existing_free_html = metadata.get("free_template_html")
+        kind_changed = (
+            "template_kind" in stream_options
+            and stream_options["template_kind"] != (metadata.get("free_template_kind") or "single")
+        )
+        if kind_changed:
+            stream_options["force"] = force = True
         will_generate = force or not (isinstance(existing_free_html, str) and existing_free_html.strip())
 
         template_provider_name = None
@@ -169,7 +181,7 @@ async def generate_project_free_template(
                 credits_consumed = False
                 try:
                     async with aclosing(user_ppt_service.stream_free_template_generation(
-                        project_id, user_id=user.id, force=force,
+                        project_id, user_id=user.id, **stream_options,
                     )) as events:
                         async for event in events:
                             if (
@@ -202,7 +214,7 @@ async def generate_project_free_template(
 
         template = None
         async with aclosing(user_ppt_service.stream_free_template_generation(
-            project_id, user_id=user.id, force=force,
+            project_id, user_id=user.id, **stream_options,
         )) as events:
             async for event in events:
                 if (event or {}).get("type") == "complete":
@@ -277,6 +289,8 @@ async def confirm_project_free_template(
             if isinstance(requested_tags, list):
                 tags = [str(tag).strip() for tag in requested_tags if str(tag).strip()]
             tags = tags or ["free-template", "ai-generated"]
+            if is_super_template(html):
+                tags = with_super_tag(tags)
 
             final_name = base_name
             for attempt in range(1, 6):

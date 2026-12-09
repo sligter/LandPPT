@@ -29,7 +29,7 @@
         const svgExport = editorExportTargetsAllSvg();
         return {
             mode: currentMode, current: currentSlideIndex, count: slidesData.length,
-            title: slidesData[currentSlideIndex]?.title || '', selected: selectedSlideIndices.size,
+            title: slidesData[currentSlideIndex]?.title || '', selected: selectedSlideIndices.size, selectedIndices: Array.from(selectedSlideIndices).filter(index => index < slidesData.length).sort((a, b) => a - b),
             documentPages: pages(), previewPages: slidesData.map(slide => ({ title: slide.title, html: slide.html_content })), svg: currentSlideIsSvg(), saving: !!saving,
             sidebar: window.LandPPTEditorLayout.read(), aiOpen, aiWidth,
             packageContent: !!window.LandPPTPackageEditor?.available,

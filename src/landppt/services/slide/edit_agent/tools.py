@@ -7,7 +7,7 @@ schema 和文本协议提示词里的工具清单都由它派生，避免两份 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 
 from bs4.element import Tag
 
@@ -21,6 +21,9 @@ from .html_safety import (
     validate_slide_html,
 )
 from .schema import SlideEditAgentContext
+
+if TYPE_CHECKING:
+    from .images import AgentImageGenerator
 
 _STRING = {"type": "string"}
 _INTEGER = {"type": "integer"}
@@ -194,7 +197,30 @@ TOOL_SPECS: Tuple[ToolSpec, ...] = (
     ),
 )
 
-TOOL_SPECS_BY_NAME: Dict[str, ToolSpec] = {spec.name: spec for spec in TOOL_SPECS}
+#: 配图工具单独列出：只有用户配置了 AI 生图时才暴露给模型。
+IMAGE_TOOL_SPEC = ToolSpec(
+    name="generate_image",
+    description=(
+        "调用系统配置的 AI 图片生成服务生成一张配图，返回可直接使用的图片 url。"
+        "本工具不改动草稿，拿到 url 后再用 insert_html / set_attributes / set_style 放进页面。"
+        "prompt 用英文描述画面主体、构图、风格与色调，不要要求图中出现文字、Logo 或水印。"
+    ),
+    properties={
+        "prompt": {"type": "string", "description": "英文图片描述，<=120 词。"},
+        "width": {"type": "integer", "description": "宽度，从上下文 image_generation.sizes 里选。"},
+        "height": {"type": "integer", "description": "高度，从上下文 image_generation.sizes 里选。"},
+        "description": {"type": "string", "description": "这张图在页面中的用途（中文简述）。"},
+    },
+    required=("prompt",),
+)
+
+TOOL_SPECS_BY_NAME: Dict[str, ToolSpec] = {
+    spec.name: spec for spec in (*TOOL_SPECS, IMAGE_TOOL_SPEC)
+}
+
+
+def tool_specs(image_generation: bool = False) -> Tuple[ToolSpec, ...]:
+    return (*TOOL_SPECS, IMAGE_TOOL_SPEC) if image_generation else TOOL_SPECS
 
 
 @dataclass
@@ -220,9 +246,15 @@ def normalize_tool_name(name: str) -> str:
 class SlideEditToolbox:
     """把工具调用落到 SlideDraft 上，并记录一份可读的执行流水。"""
 
-    def __init__(self, context: SlideEditAgentContext, draft: SlideDraft):
+    def __init__(
+        self,
+        context: SlideEditAgentContext,
+        draft: SlideDraft,
+        image_generator: Optional["AgentImageGenerator"] = None,
+    ):
         self.context = context
         self.draft = draft
+        self.image_generator = image_generator
         self.transcript: List[Dict[str, Any]] = []
         self._handlers: Dict[str, Callable[[Dict[str, Any]], ToolResult]] = {
             "get_context": self._get_context,
@@ -247,17 +279,21 @@ class SlideEditToolbox:
     # ------------------------------------------------------------------
     # 规格
     # ------------------------------------------------------------------
-    @staticmethod
-    def tool_names() -> List[str]:
-        return [spec.name for spec in TOOL_SPECS]
+    @property
+    def image_generation_enabled(self) -> bool:
+        return self.image_generator is not None
 
     @staticmethod
-    def native_schemas() -> List[Dict[str, Any]]:
-        return [spec.to_native_schema() for spec in TOOL_SPECS]
+    def tool_names(image_generation: bool = False) -> List[str]:
+        return [spec.name for spec in tool_specs(image_generation)]
 
     @staticmethod
-    def text_reference() -> List[Dict[str, Any]]:
-        return [spec.to_text_reference() for spec in TOOL_SPECS]
+    def native_schemas(image_generation: bool = False) -> List[Dict[str, Any]]:
+        return [spec.to_native_schema() for spec in tool_specs(image_generation)]
+
+    @staticmethod
+    def text_reference(image_generation: bool = False) -> List[Dict[str, Any]]:
+        return [spec.to_text_reference() for spec in tool_specs(image_generation)]
 
     # ------------------------------------------------------------------
     # 执行
@@ -271,7 +307,7 @@ class SlideEditToolbox:
             result = ToolResult(
                 ok=False,
                 summary=f"unsupported tool: {name}",
-                data={"available_tools": self.tool_names()},
+                data={"available_tools": self.tool_names(self.image_generation_enabled)},
             )
         else:
             try:
@@ -281,6 +317,22 @@ class SlideEditToolbox:
             except ValueError as exc:
                 result = ToolResult(ok=False, summary=str(exc))
 
+        return self._record(name, args, result)
+
+    async def aexecute(self, tool_name: str, tool_input: Any) -> ToolResult:
+        """异步入口：配图这类需要 IO 的工具在这里处理，其余委托给 execute。"""
+        name = normalize_tool_name(tool_name)
+        if name != IMAGE_TOOL_SPEC.name or self.image_generator is None:
+            return self.execute(tool_name, tool_input)
+
+        args = tool_input if isinstance(tool_input, dict) else {}
+        try:
+            result = await self._generate_image(args)
+        except ValueError as exc:
+            result = ToolResult(ok=False, summary=str(exc))
+        return self._record(name, args, result)
+
+    def _record(self, name: str, args: Dict[str, Any], result: ToolResult) -> ToolResult:
         self.transcript.append(
             {
                 "tool": name,
@@ -290,6 +342,33 @@ class SlideEditToolbox:
             }
         )
         return result
+
+    async def _generate_image(self, args: Dict[str, Any]) -> ToolResult:
+        generator = self.image_generator
+        assert generator is not None
+        project = self.context.project_info or {}
+        image = await generator.generate(
+            str(args.get("prompt") or ""),
+            width=args.get("width"),
+            height=args.get("height"),
+            description=str(args.get("description") or ""),
+            slide_title=str(self.context.slide_data.get("title") or ""),
+            project_topic=str(project.get("topic") or project.get("title") or ""),
+            project_scenario=str(project.get("scenario") or ""),
+            context_html=self.draft.html,
+        )
+        return ToolResult(
+            ok=True,
+            summary=f"Generated a {image.width}x{image.height} image; place it with an edit tool.",
+            data={
+                **image.to_dict(),
+                "remaining_images": generator.remaining,
+                "usage": (
+                    f'<img src="{image.url}" alt="..." '
+                    'style="width:100%;height:100%;object-fit:cover;display:block">'
+                ),
+            },
+        )
 
     # ------------------------------------------------------------------
     # 目标解析

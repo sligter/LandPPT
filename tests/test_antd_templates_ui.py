@@ -361,6 +361,7 @@ def test_selection_contract_redirect_and_failure_preserves_choice(ui_page, mode)
             project_id="ui-test",
             selected_template_id=1 if mode == "global" else None,
             template_mode=mode,
+            **({"free_template_kind": "single"} if mode == "free" else {}),
         ),
     )
 

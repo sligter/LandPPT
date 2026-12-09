@@ -554,7 +554,7 @@ def test_preview_arrows_move_selection_header_and_assistant_like_a_thumbnail_cli
     expect(page.locator(".editor-ant-title")).to_contain_text("第 2 / 2 页")
     expect(page.locator(".slide-thumbnail.selected")).to_have_attribute("data-slide-index", "1")
     expect(page.locator(".slide-thumbnail.active")).to_have_attribute("data-slide-index", "1")
-    expect(page.get_by_role("region", name="AI 编辑助手", exact=True)).to_contain_text("第 2 页")
+    expect(page.get_by_role("region", name="AI 编辑助手", exact=True)).to_contain_text("本页 · 2")
     assert page.evaluate("document.getElementById('slideFrame').getAttribute('srcdoc') === slidesData[1].html_content")
     page.hover(".slide-frame-container")
     page.locator("#previewPrevBtn").click()

@@ -270,24 +270,31 @@
 
 .ai-chat-messages {
     flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
     overflow-y: auto;
-    padding: var(--spacing-md);
-    margin-bottom: var(--spacing-md);
-    background: var(--surface-muted);
-    border: 1px solid var(--border-color);
-    border-radius: var(--border-radius-md);
-    box-shadow: none;
+    padding: 10px 12px;
+    background: transparent;
+    border: 0;
     position: relative;
+    font-size: 12px;
+    line-height: 1.65;
 }
 
+/* Codex-style transcript: user turns are small right-aligned notes, assistant turns are plain text. */
 .ai-message {
-    margin: var(--spacing-sm) var(--spacing-md);
-    padding: var(--spacing-sm) var(--spacing-md);
-    border-radius: var(--border-radius-md);
-    max-width: 85%;
-    word-wrap: break-word;
     position: relative;
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    margin: 0;
+    padding: 0;
+    max-width: 100%;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--text-primary);
+    font-size: 12px;
+    word-wrap: break-word;
+    box-shadow: none;
 }
 
 .ai-message-content {
@@ -297,7 +304,7 @@
 .ai-pretext-message-content {
     width: 100%;
     min-height: 1.6em;
-    line-height: 1.6;
+    line-height: 1.65;
     color: inherit;
     font: inherit;
 }
@@ -319,108 +326,103 @@
 }
 
 .ai-message.user {
-    background: var(--accent-strong);
-    color: var(--accent-contrast);
-    margin-left: auto;
-    margin-right: var(--spacing-md);
-    box-shadow: none;
-    border: 1px solid var(--accent-strong);
+    align-self: flex-end;
+    max-width: 88%;
+    padding: 6px 10px;
+    border-radius: 10px;
+    background: var(--lp-hover, var(--surface-muted));
+    color: var(--text-primary);
+    white-space: pre-wrap;
 }
 
 .ai-message.assistant {
-    background: var(--surface-elevated);
-    color: var(--text-primary);
-    border: 1px solid var(--border-color);
-    margin-right: auto;
-    margin-left: var(--spacing-md);
-    box-shadow: none;
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
 }
 
-.ai-message.assistant[data-complete="true"]:not(.ai-waiting) {
-    padding-bottom: calc(var(--spacing-sm) + 22px);
-}
+/* Tool calls first, then the answer, then result actions. */
+.ai-message.assistant > .agent-run { display: contents; }
+.ai-message.assistant .agent-run-status { order: 0; }
+.ai-message.assistant .agent-run-steps { order: 1; }
+.ai-message.assistant > .ai-message-content { order: 2; }
+.ai-message.assistant .agent-run-actions { order: 3; }
+.ai-message.assistant > .ai-answer-regenerate-btn { order: 4; }
 
 .ai-answer-regenerate-btn {
-    position: absolute;
-    right: 10px;
-    bottom: 8px;
-    width: 28px;
-    height: 28px;
-    border-radius: 8px;
-    border: 1px solid var(--border-color);
-    background: var(--lp-divider);
-    color: var(--text-secondary);
-    display: inline-flex;
+    align-self: flex-start;
+    display: none;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 11px;
     align-items: center;
     justify-content: center;
     cursor: pointer;
     opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.15s ease, transform 0.15s ease, background 0.15s ease;
+    transition: opacity 0.15s ease;
 }
 
 .ai-message.assistant[data-complete="true"]:not(.ai-waiting) .ai-answer-regenerate-btn {
-    opacity: 0.55;
-    pointer-events: auto;
+    display: inline-flex;
 }
 
-.ai-message.assistant[data-complete="true"]:not(.ai-waiting):hover .ai-answer-regenerate-btn {
+.ai-message.assistant:hover .ai-answer-regenerate-btn,
+.ai-answer-regenerate-btn:focus-visible {
     opacity: 1;
-    transform: translateY(-1px);
 }
 
 .ai-answer-regenerate-btn:hover {
-    background: var(--lp-surface);
+    background: var(--surface-muted);
     color: var(--text-primary);
 }
 
-.ai-answer-regenerate-btn:active {
-    transform: translateY(0);
-}
-
 .ai-message.system {
-    background: var(--surface-elevated);
     color: var(--text-secondary);
-    margin: var(--spacing-xs) var(--spacing-sm);
-    font-size: 0.75rem;
-    border: 1px solid var(--border-color);
+    font-size: 12px;
 }
 
 .ai-empty-hint {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: 4px;
     min-width: 0;
     color: var(--text-muted);
-    line-height: 1.25;
+    line-height: 1.5;
 }
 
 .ai-empty-hint i {
-    color: var(--text-secondary);
-    font-size: 0.875rem;
+    display: none;
 }
 
 .ai-empty-hint-title {
-    color: var(--text-primary);
-    font-weight: 600;
-    white-space: nowrap;
+    flex-basis: 100%;
+    margin-bottom: 2px;
+    color: var(--text-muted);
+    font-weight: 400;
 }
 
 .ai-empty-hint-chip {
-    max-width: 96px;
-    padding: 2px 7px;
+    padding: 2px 8px;
     border: 1px solid var(--border-color);
     border-radius: 999px;
-    background: var(--surface-muted);
+    background: transparent;
     color: var(--text-secondary);
-    overflow: hidden;
-    text-overflow: ellipsis;
+    font: inherit;
+    font-size: 11px;
     white-space: nowrap;
+    cursor: pointer;
 }
 
-.ai-message:hover {
-    transform: translateY(-1px);
-    box-shadow: none;
+.ai-empty-hint-chip:hover {
+    color: var(--text-primary);
+    border-color: var(--border-color-strong);
 }
 
 .ai-input-container {
@@ -1036,151 +1038,160 @@
    Agent run 可视化：状态条 + 步骤时间线 + 结果操作
    =================================================================== */
 
-.agent-run {
-    margin-top: 10px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-}
-
 .agent-run-status {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 8px 10px;
-    border: 1px solid var(--border-color);
-    border-radius: var(--border-radius-sm);
-    background: var(--surface-muted);
-    font-size: 12px;
-    font-weight: 600;
+    gap: 6px;
+    min-width: 0;
     color: var(--text-secondary);
 }
 
-.agent-run-status-icon {
+.agent-run-toggle {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 1px 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
     font-size: 12px;
-    color: var(--text-muted);
+    text-align: left;
+    cursor: pointer;
+}
+
+.agent-run-toggle:hover { color: var(--text-primary); }
+
+.agent-run-toggle:focus-visible,
+.agent-step-head:focus-visible,
+.agent-run-stop:focus-visible,
+.agent-action-btn:focus-visible {
+    outline: 2px solid var(--border-color-strong);
+    outline-offset: 1px;
+    border-radius: 4px;
+}
+
+.agent-run-status-icon {
     flex: none;
+    width: 12px;
+    font-size: 11px;
+    color: var(--text-muted);
+    text-align: center;
 }
 
-.agent-run-status.is-done {
-    border-color: var(--lp-overlay);
-    background: var(--lp-overlay);
-    color: var(--lp-success);
-}
-
-.agent-run-status.is-done .agent-run-status-icon {
-    color: var(--lp-success);
-}
-
-.agent-run-status.is-failed {
-    border-color: var(--lp-divider);
-    background: var(--lp-divider);
-    color: var(--lp-danger);
-}
-
-.agent-run-status.is-failed .agent-run-status-icon {
-    color: var(--lp-danger);
-}
+.agent-run-status.is-done .agent-run-status-icon { color: var(--lp-success); }
+.agent-run-status.is-failed { color: var(--lp-danger); }
+.agent-run-status.is-failed .agent-run-status-icon { color: var(--lp-danger); }
 
 .agent-run-status-text {
-    flex: 1;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
+.agent-run-count {
+    flex: none;
+    color: var(--text-muted);
+}
+
+.agent-run-count:empty { display: none; }
+
+.agent-run-caret {
+    flex: none;
+    font-size: 9px;
+    color: var(--text-muted);
+    transform: rotate(90deg);
+    transition: transform 0.15s ease;
+}
+
+.agent-run.is-collapsed .agent-run-caret { transform: none; }
+.agent-run:not(.is-finished) .agent-run-caret { display: none; }
+
 .agent-run-stop {
     flex: none;
-    border: 1px solid var(--border-color);
-    background: var(--surface-elevated);
-    color: var(--text-secondary);
-    border-radius: 8px;
-    padding: 3px 9px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--text-muted);
+    font: inherit;
     font-size: 11px;
-    font-weight: 700;
+    line-height: 20px;
     cursor: pointer;
-    transition: all 0.15s ease;
 }
 
 .agent-run-stop:hover:not(:disabled) {
-    border-color: var(--lp-divider);
+    background: var(--surface-muted);
     color: var(--lp-danger);
 }
 
-.agent-run-stop:disabled {
-    opacity: 0.6;
-    cursor: not-allowed;
-}
+.agent-run-stop:disabled { opacity: 0.6; cursor: default; }
 
 .agent-run-steps {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    padding-left: 10px;
-    border-left: 2px solid var(--border-color);
+    margin-left: 5px;
+    padding-left: 11px;
+    border-left: 1px solid var(--border-color);
 }
 
-.agent-run-steps:empty {
-    display: none;
-}
+.agent-run-steps:empty,
+.agent-run.is-collapsed .agent-run-steps { display: none; }
 
 .agent-thought {
-    font-size: 12px;
-    line-height: 1.5;
+    padding: 1px 0;
     color: var(--text-muted);
-    padding: 4px 0;
+    font-size: 11px;
+    line-height: 1.55;
     white-space: pre-wrap;
 }
 
 .agent-step {
-    border: 1px solid var(--border-color);
-    border-radius: 8px;
-    background: var(--surface-elevated);
-    overflow: hidden;
-}
-
-.agent-step.is-failed {
-    border-color: var(--lp-divider);
-    background: var(--lp-divider);
+    border: 0;
+    background: transparent;
 }
 
 .agent-step-head {
     width: 100%;
-    display: grid;
-    grid-template-columns: auto auto 1fr auto;
+    display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 6px 8px;
+    gap: 6px;
+    min-height: 22px;
+    padding: 0 4px 0 0;
     border: 0;
+    border-radius: 4px;
     background: transparent;
-    color: inherit;
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: 12px;
     text-align: left;
     cursor: pointer;
-    font-size: 12px;
 }
 
-.agent-step-head:focus-visible {
-    outline: 2px solid var(--lp-overlay);
-    outline-offset: -2px;
-}
+.agent-step-head:hover { background: var(--surface-muted); }
 
 .agent-step-icon {
-    font-size: 11px;
+    flex: none;
+    width: 12px;
+    font-size: 10px;
     color: var(--text-muted);
+    text-align: center;
 }
 
-.agent-step.is-failed .agent-step-icon {
-    color: var(--lp-danger);
-}
+.agent-step.is-failed .agent-step-icon,
+.agent-step.is-failed .agent-step-label { color: var(--lp-danger); }
 
 .agent-step-label {
-    font-weight: 600;
+    flex: none;
     color: var(--text-primary);
     white-space: nowrap;
 }
 
 .agent-step-summary {
+    flex: 1;
     min-width: 0;
     color: var(--text-muted);
     overflow: hidden;
@@ -1189,20 +1200,22 @@
 }
 
 .agent-step-caret {
-    font-size: 10px;
+    flex: none;
+    font-size: 9px;
     color: var(--text-muted);
-    transition: transform 0.18s ease;
+    opacity: 0;
+    transition: transform 0.15s ease, opacity 0.15s ease;
 }
 
-.agent-step.is-expanded .agent-step-caret {
-    transform: rotate(90deg);
-}
+.agent-step-head:hover .agent-step-caret,
+.agent-step.is-expanded .agent-step-caret { opacity: 1; }
+.agent-step.is-expanded .agent-step-caret { transform: rotate(90deg); }
 
 .agent-step-detail {
     display: none;
-    margin: 0;
-    padding: 8px;
-    border-top: 1px dashed var(--border-color);
+    margin: 2px 0 4px 18px;
+    padding: 6px 8px;
+    border-radius: 6px;
     background: var(--surface-muted);
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 11px;
@@ -1210,39 +1223,65 @@
     color: var(--text-secondary);
     white-space: pre-wrap;
     word-break: break-word;
-    max-height: 260px;
+    max-height: 220px;
     overflow: auto;
 }
 
-.agent-step.is-expanded .agent-step-detail {
-    display: block;
+.agent-step.is-expanded .agent-step-detail { display: block; }
+
+/* Narration the model writes between tool calls: shown in full, like a short message. */
+.agent-message-row {
+    padding: 2px 0 4px;
+    color: var(--text-secondary);
+    font-size: 12px;
+    line-height: 1.65;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* Thinking: muted single line, expands to readable prose (not code). */
+.agent-step.is-thought .agent-step-label,
+.agent-step.is-thought .agent-step-summary { color: var(--text-muted); font-style: italic; }
+.agent-step.is-thought .agent-step-icon { color: var(--text-muted); }
+.agent-step.is-thought .agent-step-detail {
+    margin-left: 18px;
+    padding: 2px 0 4px 8px;
+    border-left: 1px solid var(--border-color);
+    border-radius: 0;
+    background: transparent;
+    font-family: inherit;
+    font-size: 12px;
+    line-height: 1.65;
+    color: var(--text-secondary);
+    max-height: 320px;
 }
 
 .agent-run-actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: 4px;
+    margin-top: 2px;
 }
 
-.agent-run-actions:empty {
-    display: none;
-}
+.agent-run-actions:empty { display: none; }
 
 .agent-action-btn {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 7px 12px;
-    border-radius: 9px;
+    gap: 4px;
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 6px;
     border: 1px solid var(--border-color);
-    background: var(--surface-elevated);
+    background: transparent;
     color: var(--text-primary);
-    font-size: 12px;
-    font-weight: 700;
+    font: inherit;
+    font-size: 11px;
     cursor: pointer;
-    transition: all 0.15s ease;
 }
+
+.agent-action-btn i { font-size: 10px; }
 
 .agent-action-btn--primary {
     background: var(--accent-color);
@@ -1250,33 +1289,42 @@
     color: var(--accent-contrast);
 }
 
-.agent-action-btn--primary:hover:not(:disabled) {
-    background: var(--accent-strong);
-}
-
-.agent-action-btn--ghost:hover:not(:disabled) {
-    background: var(--surface-muted);
-}
+.agent-action-btn--primary:hover:not(:disabled) { background: var(--accent-strong); }
+.agent-action-btn--ghost:hover:not(:disabled) { background: var(--surface-muted); }
 
 .agent-action-btn--muted {
-    background: var(--surface-muted);
+    border-color: transparent;
     color: var(--text-muted);
     cursor: default;
 }
 
-.agent-action-btn:disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
-}
+.agent-action-btn:disabled { opacity: 0.55; cursor: not-allowed; }
 
 .agent-action-hint {
     font-size: 11px;
     color: var(--text-muted);
 }
 
-.agent-action-hint.is-error {
-    color: var(--lp-danger);
+.agent-action-hint.is-error { color: var(--lp-danger); }
+
+/* Waiting state is a single muted line, not a card. */
+.ai-message.ai-waiting {
+    padding: 0;
+    margin: 0;
+    border: 0;
+    background: transparent;
+    backdrop-filter: none;
+    opacity: 1;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-muted);
+    font-size: 12px;
 }
+
+.ai-message.ai-waiting > span { margin-left: 0 !important; }
+.ai-message.ai-waiting .ai-typing-indicator { gap: 3px; margin: 0; }
+.ai-message.ai-waiting .ai-typing-indicator span { width: 4px; height: 4px; background: var(--text-muted); }
 
 /* ---- diff 查看器 ---- */
 
@@ -1357,4 +1405,44 @@
 .agent-diff-line.is-hunk {
     color: var(--text-muted);
     font-weight: 700;
+}
+
+/* One-line thought ticker: lines stack vertically and the track slides up to the current one. */
+.agent-ticker {
+    --ticker-lh: 22px;
+    display: block;
+    height: var(--ticker-lh);
+    overflow: hidden;
+}
+
+.agent-ticker-track {
+    display: flex;
+    flex-direction: column;
+    transform: translateY(calc(var(--ticker-index, 0) * -1 * var(--ticker-lh)));
+    transition: transform 0.28s ease;
+}
+
+.agent-ticker-line {
+    display: block;
+    height: var(--ticker-lh);
+    line-height: var(--ticker-lh);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* While streaming, keep the newest words visible and fade the start once the line overflows. */
+.agent-ticker-line.is-live { text-overflow: clip; }
+.agent-ticker-line.is-live.is-overflow {
+    display: flex;
+    justify-content: flex-end;
+    text-overflow: clip;
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 28px);
+    mask-image: linear-gradient(to right, transparent, #000 28px);
+}
+
+.agent-step.is-thought.is-running .agent-step-icon { color: var(--text-secondary); }
+
+@media (prefers-reduced-motion: reduce) {
+    .agent-ticker-track { transition: none; }
 }
