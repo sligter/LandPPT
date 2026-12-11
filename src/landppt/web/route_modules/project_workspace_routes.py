@@ -131,6 +131,7 @@ async def web_project_todo_board(
                 {"request": request, "error": f"项目不存在 (ID: {project_id})。请检查项目ID是否正确。"},
             )
 
+        await ppt_service.reconcile_stale_slides_generation(project_id)
         todo_board = await ppt_service.get_project_todo_board(project_id, user_id=user.id)
         if not todo_board:
             return templates.TemplateResponse(

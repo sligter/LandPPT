@@ -456,6 +456,10 @@ async def get_project(
         project = await user_ppt_service.project_manager.get_project(project_id, user_id=user.id)
         if not project:
             raise HTTPException(status_code=404, detail="Project not found")
+        # The generator page polls this while a run is "running"; a run killed by
+        # a restart must surface as failed instead of being waited on forever.
+        if await user_ppt_service.reconcile_stale_slides_generation(project_id):
+            project = await user_ppt_service.project_manager.get_project(project_id, user_id=user.id)
         return project
 
     except HTTPException:

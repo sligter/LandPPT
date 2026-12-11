@@ -37,6 +37,20 @@ from ...utils.thread_pool import run_blocking_io, to_thread
 
 logger = logging.getLogger(__name__)
 
+# Projects whose background slide generation runs in THIS process. Module-level
+# because each user gets their own service instance.
+_ACTIVE_SLIDE_GENERATIONS: set[str] = set()
+
+# The Valkey lock is renewed every ttl/3 seconds, so a crashed or reloaded
+# process frees it within this many seconds.
+SLIDES_GENERATION_LOCK_TTL = 90
+
+# A "running" stage younger than this is never treated as orphaned, so a run
+# that is still starting up is left alone.
+STALE_RUNNING_GRACE_SECONDS = 30
+
+INTERRUPTED_GENERATION_MESSAGE = "后台生成已中断（服务重启或进程退出），已生成页面已保留，可继续生成。"
+
 if TYPE_CHECKING:
     from .slide_authoring_service import SlideAuthoringService
 
@@ -156,7 +170,7 @@ class SlideStreamingService:
             """Try to acquire a cross-worker lock; fall back to DB advisory lock, then local lock."""
             import hashlib
 
-            lock_ttl = 600  # seconds
+            lock_ttl = SLIDES_GENERATION_LOCK_TTL
             lock_key = f"ppt_generation_lock:{project_id}"
 
             # Preferred: Valkey (Redis-compatible)
@@ -235,6 +249,7 @@ class SlideStreamingService:
             local_lock = lock_info.get("local_lock")
 
             try:
+                _ACTIVE_SLIDE_GENERATIONS.add(project_id)
                 self._active_slide_generations[project_id] = True
                 self._slides_generation_cancel_flags[project_id] = False
 
@@ -289,9 +304,101 @@ class SlideStreamingService:
                         # is never released.
                         pass
 
+                _ACTIVE_SLIDE_GENERATIONS.discard(project_id)
                 self._active_slide_generations[project_id] = False
                 await self._release_slides_generation_lock(lock_info)
                 self._slides_generation_tasks.pop(project_id, None)
+
+    async def _is_slides_generation_alive(self, project_id: str) -> Optional[bool]:
+            """Whether any process is still generating this project's slides.
+
+            Returns None when that cannot be known (no shared lock backend and
+            tasks may run in another process).
+            """
+            if project_id in _ACTIVE_SLIDE_GENERATIONS:
+                return True
+            lock_key = f"ppt_generation_lock:{project_id}"
+            shared_backend = False
+            try:
+                from ..cache_service import get_cache_service
+                cache = await get_cache_service()
+                if cache and cache.is_connected:
+                    shared_backend = True
+                    if await cache._client.exists(lock_key):
+                        return True
+            except Exception as e:
+                logger.warning(f"Cannot read slide generation lock for {project_id}: {e}")
+                return None
+
+            try:
+                from ...core.config import app_config
+                if str(app_config.database_url).startswith(("postgresql://", "postgres://")):
+                    import hashlib
+                    from sqlalchemy import text
+                    from ...database.database import async_engine
+
+                    raw = hashlib.blake2b(project_id.encode("utf-8"), digest_size=8).digest()
+                    key = int.from_bytes(raw, "big", signed=False)
+                    if key >= 2**63:
+                        key -= 2**64
+                    async with async_engine.connect() as conn:
+                        res = await conn.execute(text("SELECT pg_try_advisory_lock(:key)"), {"key": key})
+                        if not bool(res.scalar()):
+                            return True
+                        await conn.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": key})
+                    shared_backend = True
+            except Exception as e:
+                logger.warning(f"Cannot probe advisory lock for {project_id}: {e}")
+                return None
+
+            if shared_backend:
+                return False
+            # Only the in-process registry exists: it is authoritative when
+            # tasks run inline in this process.
+            from ...core.config import app_config
+            if app_config.task_execution_mode == "inline":
+                return False
+            return None
+
+    async def reconcile_stale_slides_generation(self, project_id: str) -> bool:
+            """Mark a "running" PPT stage as failed when no process is generating it.
+
+            A server restart or code reload kills the background task but leaves
+            the stage "running", so the page would wait forever. Returns True
+            when the stage was changed.
+            """
+            try:
+                from ..db_project_manager import DatabaseProjectManager
+                db_manager = DatabaseProjectManager()
+                stage = await db_manager.get_stage_status(project_id, "ppt_creation")
+                if not stage or stage.get("status") != "running":
+                    return False
+                updated_at = stage.get("updated_at")
+                if isinstance(updated_at, (int, float)) and time.time() - updated_at < STALE_RUNNING_GRACE_SECONDS:
+                    return False
+                if await self._is_slides_generation_alive(project_id) is not False:
+                    return False
+                result = stage.get("result") if isinstance(stage.get("result"), dict) else {}
+                await db_manager.update_stage_status(
+                    project_id,
+                    "ppt_creation",
+                    "failed",
+                    None,
+                    {
+                        **result,
+                        "message": INTERRUPTED_GENERATION_MESSAGE,
+                        "interrupted": True,
+                        "failed_at": time.time(),
+                    },
+                )
+                logger.warning(
+                    "PPT generation for project %s was left running with no live task; marked as interrupted",
+                    project_id,
+                )
+                return True
+            except Exception as e:
+                logger.warning(f"Failed to reconcile slide generation state for {project_id}: {e}")
+                return False
 
     async def _stream_slides_from_db(self, project_id: str, total_slides: int):
             """Stream newly saved slides from DB so reconnects won't restart from page 1."""

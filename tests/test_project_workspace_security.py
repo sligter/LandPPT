@@ -86,6 +86,7 @@ def test_explicit_planning_view_stays_accessible_after_slides_exist(
     service = SimpleNamespace(
         project_manager=manager,
         get_project_todo_board=AsyncMock(return_value=SimpleNamespace(stages=[])),
+        reconcile_stale_slides_generation=AsyncMock(return_value=False),
     )
     monkeypatch.setattr(routes, "ppt_service", service)
     monkeypatch.setattr(routes, "_resolve_project_narration_state", AsyncMock(return_value=(False, [])))
