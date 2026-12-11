@@ -40,10 +40,10 @@ def test_generation_loop_logs_cancellation_check_failures():
     source = (
         SRC / "services" / "slide" / "slide_generation_service.py"
     ).read_text(encoding="utf-8")
-    marker = "if await self._is_slides_generation_cancelled("
+    marker = "await self._is_slides_generation_cancelled("
     assert marker in source
     tail = source[source.index(marker) :]
-    handler = tail[: tail.index("batch_end = min(")]
+    handler = tail[: tail.index("async def load_reusable_slide(")]
     assert "except Exception:\n                        pass" not in handler
     assert "logger.error" in handler
 

@@ -99,11 +99,14 @@ class TestSlideFailuresAreNotBilledOrCompleted:
 
     def test_error_slides_do_not_enter_generated_indices(self):
         source = _read("services/slide/slide_generation_service.py")
-        # Parallel path
-        marker = "if generation_failed:\n                                        failed_slide_indices.add(idx)"
+        # Single queue path for both parallel and sequential generation.
+        marker = (
+            "if generation_failed:\n"
+            "                                    failed_slide_indices.add(idx)\n"
+            "                                else:\n"
+            "                                    generated_slide_indices.add(idx)"
+        )
         assert marker in source
-        # Sequential path
-        assert "failed_slide_indices.add(idx)\n                                        await db_manager.save_single_slide" in source
 
     def test_billing_quantity_uses_generated_only(self):
         source = _read("services/slide/slide_generation_service.py")
@@ -134,8 +137,8 @@ class TestFailedSlidesAreRegenerated:
         source = _read("services/slide/slide_generation_service.py")
         assert "existing_slide.get('generation_failed')" in source
         marker = "existing_slide.get('generation_failed')"
-        body = source[source.index(marker) - 300 : source.index(marker) + 500]
-        assert "existing_slide = None" in body
+        body = source[source.index(marker) : source.index(marker) + 300]
+        assert "return None" in body
 
     def test_needs_generation_ignores_failed_slides(self):
         source = _read("services/slide/slide_streaming_service.py")

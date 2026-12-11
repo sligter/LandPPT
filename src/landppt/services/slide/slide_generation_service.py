@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from collections import deque
 from typing import TYPE_CHECKING, Any, Dict, Optional
 
 from ...core.config import app_config
@@ -7,6 +8,9 @@ from .svg_page.render_mode import attach_render_mode
 
 
 logger = logging.getLogger(__name__)
+
+# How often the queue re-checks for a stop request while pages are generating.
+CANCEL_POLL_SECONDS = 2.0
 
 
 if TYPE_CHECKING:
@@ -21,6 +25,40 @@ class SlideGenerationService:
 
     def __getattr__(self, name: str):
         return getattr(self._service, name)
+
+    @staticmethod
+    def _build_generated_slide_record(
+        slide: Dict[str, Any],
+        idx: int,
+        html_content: Optional[str],
+        error: Optional[BaseException],
+    ) -> Dict[str, Any]:
+        """Build the saved/streamed record for one finished page."""
+        failure_reason = None
+        if error is not None:
+            failure_reason = str(error)
+            html_content = (
+                "<div style='padding: 50px; text-align: center; color: red;'>"
+                f"生成失败：{failure_reason}</div>"
+            )
+        elif slide.get("_generation_degraded"):
+            failure_reason = "页面生成尚未通过校验，请重新生成此页。"
+
+        slide_data = {
+            "page_number": idx + 1,
+            "title": slide.get("title", f"第{idx+1}页"),
+            "html_content": html_content,
+            "is_user_edited": False,
+        }
+        if failure_reason is not None:
+            # Flagged so the skip-existing check re-generates this page
+            # instead of treating it as finished.
+            slide_data["generation_failed"] = True
+            slide_data["generation_error"] = failure_reason
+        for key in ("composition_brief", "render_mode", "svg_report"):
+            if slide.get(key):
+                slide_data[key] = slide[key]
+        return slide_data
 
     async def _generate_slides_streaming_impl(self, project_id: str):
             """Internal implementation of slide generation streaming"""
@@ -377,41 +415,21 @@ class SlideGenerationService:
                 if not project.slides_data:
                     project.slides_data = []
 
-                # 检查是否启用并行生成 - 从用户配置读取
+                # 队列并发生成：始终保持最多 N 页在生成，任一页完成立即补位下一页。
                 user_gen_config = await self._get_user_generation_config()
                 parallel_enabled = user_gen_config["enable_parallel_generation"]
-                parallel_count = user_gen_config["parallel_slides_count"] if parallel_enabled else 1
+                max_in_flight = (
+                    max(1, int(user_gen_config["parallel_slides_count"]))
+                    if parallel_enabled else 1
+                )
                 design_context_prepared = False
-
-                if parallel_enabled:
-                    logger.info(f"🚀 并行生成已启用，每批生成 {parallel_count} 页")
-                else:
-                    logger.info(f"📝 使用顺序生成模式")
-
+                logger.info("📦 页面队列生成，最多同时生成 %d 页", max_in_flight)
                 logger.info("创意指导模式：统一使用全局规则与页面类型指导")
 
-                # 批量生成幻灯片（支持并行和顺序两种模式）
-                i = 0
-                while i < len(slides):
-                    # Cooperative cancellation (stop/pause button or API request)
+                async def is_cancelled() -> bool:
+                    """Cooperative cancellation (stop/pause button or API request)."""
                     try:
-                        if await self._is_slides_generation_cancelled(project_id, cache=cache):
-                            cancel_message = "已收到停止请求，已停止生成。"
-                            try:
-                                if db_manager_status is None:
-                                    from ..db_project_manager import DatabaseProjectManager
-                                    db_manager_status = DatabaseProjectManager()
-                                await db_manager_status.update_stage_status(
-                                    project_id,
-                                    "ppt_creation",
-                                    "cancelled",
-                                    None,
-                                    {"message": cancel_message, "cancelled_at": time.time()}
-                                )
-                            except Exception:
-                                pass
-                            yield f"data: {json.dumps({'type': 'error', 'message': cancel_message})}\n\n"
-                            return
+                        return bool(await self._is_slides_generation_cancelled(project_id, cache=cache))
                     except Exception as cancel_check_error:
                         # Never silently: a broken cancel check makes the stop
                         # button a no-op for the whole run.
@@ -419,286 +437,187 @@ class SlideGenerationService:
                             "Cancellation check failed for project %s: %s",
                             project_id, cancel_check_error, exc_info=True
                         )
-                    # 确定本批次要生成的幻灯片
-                    batch_end = min(i + parallel_count, len(slides))
-                    batch_slides = slides[i:batch_end]
+                        return False
 
-                    # 收集本批次需要生成的幻灯片
-                    slides_to_generate = []
-                    slides_to_skip = []
+                async def load_reusable_slide(idx: int) -> Optional[Dict[str, Any]]:
+                    """Return the saved slide when it can be kept instead of regenerated."""
+                    page_number = idx + 1
+                    existing_slide = None
+                    # 优先从数据库获取单个幻灯片的最新状态，避免并发请求时内存数据不一致
+                    try:
+                        from ..db_project_manager import DatabaseProjectManager
+                        db_slide = await DatabaseProjectManager().get_single_slide(project_id, idx)
+                        if db_slide and db_slide.get('html_content'):
+                            existing_slide = db_slide
+                    except Exception as db_error:
+                        logger.warning(f"从数据库获取幻灯片失败，回退到内存数据: {db_error}")
 
-                    for idx in range(i, batch_end):
-                        slide = slides[idx]
-                        page_number = idx + 1  # page_number 从1开始
+                    if not existing_slide and project.slides_data:
+                        for s in project.slides_data:
+                            if s and s.get('page_number') == page_number:
+                                existing_slide = s
+                                break
 
-                        # 检查是否已存在 - 首先从数据库查询，确保获取最新状态
-                        # 这修复了并发请求时内存数据不一致的问题
-                        existing_slide = None
+                    if existing_slide and (existing_slide.get('render_mode') or 'html') != render_mode:
+                        logger.info("第%d页绘制方式已改变，将重新生成", page_number)
+                        return None
+                    # A slide saved by a FAILED run holds an error div. It must not
+                    # count as "already generated", or the broken page can never be
+                    # repaired by re-running generation.
+                    if (
+                        existing_slide
+                        and existing_slide.get('generation_failed')
+                        and not existing_slide.get('is_user_edited', False)
+                    ):
+                        logger.info("第%d页上次生成失败，将重新生成", page_number)
+                        return None
+                    if existing_slide and existing_slide.get('html_content'):
+                        return existing_slide
+                    return None
 
-                        # 优先从数据库获取单个幻灯片的最新状态
-                        try:
-                            from ..db_project_manager import DatabaseProjectManager
-                            db_manager = DatabaseProjectManager()
-                            db_slide = await db_manager.get_single_slide(project_id, idx)
-                            if db_slide and db_slide.get('html_content'):
-                                existing_slide = db_slide
-                                logger.debug(f"从数据库获取到第{page_number}页的幻灯片数据")
-                        except Exception as db_error:
-                            logger.warning(f"从数据库获取幻灯片失败，回退到内存数据: {db_error}")
+                async def generate_page(idx: int, slide: Dict[str, Any]):
+                    # Only produce HTML here; shared project state is updated by the
+                    # dispatcher loop so concurrent pages never race on it.
+                    try:
+                        html_content = await self._generate_single_slide_html_with_prompts(
+                            slide, confirmed_requirements, system_prompt,
+                            idx + 1, len(slides), slides, project.slides_data, project_id
+                        )
+                        return html_content, None
+                    except Exception as error:
+                        return None, error
 
-                        # 如果数据库中没有，检查内存中的project.slides_data
-                        if not existing_slide and project.slides_data:
-                            for s in project.slides_data:
-                                if s and s.get('page_number') == page_number:
-                                    existing_slide = s
-                                    break
+                pending_indices = deque(range(len(slides)))
+                in_flight: Dict["asyncio.Task", int] = {}
+                cancelled = False
+                try:
+                    while pending_indices or in_flight:
+                        if await is_cancelled():
+                            cancelled = True
+                            break
 
-                        # A slide saved by a FAILED run holds an error div. It must not
-                        # count as "already generated", or the broken page can never be
-                        # repaired by re-running generation.
-                        if existing_slide and (existing_slide.get('render_mode') or 'html') != render_mode:
-                            logger.info("第%d页绘制方式已改变，将重新生成", idx + 1)
-                            existing_slide = None
-                        if (
-                            existing_slide
-                            and existing_slide.get('generation_failed')
-                            and not existing_slide.get('is_user_edited', False)
-                        ):
-                            logger.info(
-                                "第%d页上次生成失败，将重新生成", idx + 1
-                            )
-                            existing_slide = None
-
-                        if existing_slide and existing_slide.get('html_content'):
-                            # 幻灯片已存在，跳过
-                            if existing_slide.get('is_user_edited', False):
-                                skip_message = f'第{idx+1}页已被用户编辑，跳过重新生成'
-                            else:
-                                skip_message = f'第{idx+1}页已存在，跳过生成'
-
-                            # 同步更新内存中的slides_data
-                            while len(project.slides_data) <= idx:
-                                project.slides_data.append(None)
-                            project.slides_data[idx] = existing_slide
-
-                            skip_data = {
-                                'type': 'slide_skipped',
-                                'current': idx + 1,
-                                'total': len(slides),
-                                'message': skip_message,
-                                'slide_data': existing_slide
-                            }
-                            yield f"data: {json.dumps(skip_data)}\n\n"
-                            slides_to_skip.append(idx)
-                            processed_slide_indices.add(idx)
-                        else:
-                            # 需要生成
-                            slides_to_generate.append((idx, slide))
-
-                    # 如果有需要生成的幻灯片
-                    if slides_to_skip:
-                        await sync_ppt_creation_progress()
-
-                    if slides_to_generate:
-                        if not design_context_prepared:
-                            # logger.info(
-                            #     "仅预热共享创意缓存后立即开始PPT生成，剩余单页创意指导转后台异步预热"
-                            # )
-                            await self._prepare_project_creative_guidance(
-                                project_id=project_id,
-                                slide_data=slides[0],
-                                confirmed_requirements=confirmed_requirements,
-                                all_slides=slides,
-                                total_pages=len(slides),
-                                prewarm_slide_guides=0,
-                                async_prewarm_remaining_slide_guides=True,
-                            )
-                            design_context_prepared = True
-
-                        if parallel_enabled and len(slides_to_generate) > 1:
-                            # 流式并行生成
-                            logger.info(f"📦 流式并行生成 {len(slides_to_generate)} 页")
-
-                            # 发送初始进度消息
-                            for idx, slide in slides_to_generate:
-                                progress_data = {
-                                    'type': 'progress',
-                                    'current': idx + 1,
-                                    'total': len(slides),
-                                    'message': f'正在生成第{idx+1}页：{slide.get("title", "")}...'
-                                }
-                                yield f"data: {json.dumps(progress_data)}\n\n"
-
-                            # 创建包装协程，返回结果和元数据
-                            async def generate_with_metadata(idx, slide):
-                                try:
-                                    html_content = await self._generate_single_slide_html_with_prompts(
-                                        slide, confirmed_requirements, system_prompt,
-                                        idx + 1, len(slides), slides, project.slides_data, project_id
-                                    )
-                                    return idx, slide, html_content, None
-                                except Exception as e:
-                                    return idx, slide, None, e
-
-                            # 创建所有并行任务
-                            tasks = [generate_with_metadata(idx, slide) for idx, slide in slides_to_generate]
-
-                            # 流式处理完成的任务 - 一旦某页生成完成，立即展示和添加
-                            for coro in asyncio.as_completed(tasks):
-                                idx, slide, html_content, error = await coro
-                                generation_failed = False
-                                failure_reason = None
-                                if error:
-                                    generation_failed = True
-                                    failure_reason = str(error)
-                                    logger.error(f"❌ 流式生成第{idx+1}页失败: {error}")
-                                    html_content = f"<div style='padding: 50px; text-align: center; color: red;'>生成失败：{failure_reason}</div>"
-                                elif slide.get("_generation_degraded"):
-                                    generation_failed = True
-                                    failure_reason = "页面生成尚未通过校验，请重新生成此页。"
+                        # 补位：队列未满时持续派发下一页
+                        skipped_any = False
+                        while pending_indices and len(in_flight) < max_in_flight:
+                            idx = pending_indices.popleft()
+                            slide = slides[idx]
+                            existing_slide = await load_reusable_slide(idx)
+                            if existing_slide:
+                                if existing_slide.get('is_user_edited', False):
+                                    skip_message = f'第{idx+1}页已被用户编辑，跳过重新生成'
                                 else:
-                                    logger.info(f"✅ 流式生成第{idx+1}页成功")
-
-                                # 创建幻灯片数据
-                                slide_data = {
-                                    "page_number": idx + 1,
-                                    "title": slide.get('title', f'第{idx+1}页'),
-                                    "html_content": html_content,
-                                    "is_user_edited": False
-                                }
-                                if generation_failed:
-                                    # Flagged so the skip-existing check re-generates
-                                    # this page instead of treating it as finished.
-                                    slide_data["generation_failed"] = True
-                                    slide_data["generation_error"] = failure_reason
-                                if slide.get("composition_brief"):
-                                    slide_data["composition_brief"] = slide["composition_brief"]
-                                if slide.get("render_mode"):
-                                    slide_data["render_mode"] = slide["render_mode"]
-                                if slide.get("svg_report"):
-                                    slide_data["svg_report"] = slide["svg_report"]
-
-                                # 更新项目数据
+                                    skip_message = f'第{idx+1}页已存在，跳过生成'
                                 while len(project.slides_data) <= idx:
                                     project.slides_data.append(None)
-                                project.slides_data[idx] = slide_data
-
-                                # 保存到数据库
-                                try:
-                                    from ..db_project_manager import DatabaseProjectManager
-                                    db_manager = DatabaseProjectManager()
-                                    project.updated_at = time.time()
-                                    if generation_failed:
-                                        failed_slide_indices.add(idx)
-                                    else:
-                                        generated_slide_indices.add(idx)
-                                    await db_manager.save_single_slide(project_id, idx, slide_data, skip_if_user_edited=True)
-                                    logger.info(f"💾 第{idx+1}页已保存到数据库")
-                                except Exception as save_error:
-                                    logger.error(f"保存第{idx+1}页失败: {save_error}")
-
-                                # 立即发送幻灯片数据到前端
-                                slide_response = {'type': 'slide', 'slide_data': slide_data}
-                                yield f"data: {json.dumps(slide_response)}\n\n"
+                                project.slides_data[idx] = existing_slide
+                                skip_data = {
+                                    'type': 'slide_skipped',
+                                    'current': idx + 1,
+                                    'total': len(slides),
+                                    'message': skip_message,
+                                    'slide_data': existing_slide
+                                }
+                                yield f"data: {json.dumps(skip_data)}\n\n"
                                 processed_slide_indices.add(idx)
-                                await sync_ppt_creation_progress()
-                        else:
-                            # 顺序生成（未启用并行或只有一页）
-                            for idx, slide in slides_to_generate:
-                                try:
-                                    # 发送进度更新
-                                    slide_title = slide.get('title', '')
-                                    progress_data = {
-                                        'type': 'progress',
-                                        'current': idx + 1,
-                                        'total': len(slides),
-                                        'message': f'正在生成第{idx+1}页：{slide_title}...'
-                                    }
-                                    yield f"data: {json.dumps(progress_data)}\n\n"
-                                    logger.info(f"Generating slide {idx+1}/{len(slides)}: {slide_title}")
+                                skipped_any = True
+                                continue
 
-                                    # 生成HTML
-                                    html_content = await self._generate_single_slide_html_with_prompts(
-                                        slide, confirmed_requirements, system_prompt,
-                                        idx + 1, len(slides), slides, project.slides_data, project_id
-                                    )
+                            if not design_context_prepared:
+                                await self._prepare_project_creative_guidance(
+                                    project_id=project_id,
+                                    slide_data=slides[0],
+                                    confirmed_requirements=confirmed_requirements,
+                                    all_slides=slides,
+                                    total_pages=len(slides),
+                                    prewarm_slide_guides=0,
+                                    async_prewarm_remaining_slide_guides=True,
+                                )
+                                design_context_prepared = True
 
-                                    # 创建幻灯片数据
-                                    slide_data = {
-                                        "page_number": idx + 1,
-                                        "title": slide.get('title', f'第{idx+1}页'),
-                                        "html_content": html_content,
-                                        "is_user_edited": False
-                                    }
+                            progress_data = {
+                                'type': 'progress',
+                                'current': idx + 1,
+                                'total': len(slides),
+                                'message': f'正在生成第{idx+1}页：{slide.get("title", "")}...'
+                            }
+                            yield f"data: {json.dumps(progress_data)}\n\n"
+                            logger.info(f"Generating slide {idx+1}/{len(slides)}: {slide.get('title', '')}")
+                            in_flight[asyncio.create_task(generate_page(idx, slide))] = idx
 
-                                    # 更新项目数据
-                                    if slide.get("composition_brief"):
-                                        slide_data["composition_brief"] = slide["composition_brief"]
-                                    if slide.get("render_mode"):
-                                        slide_data["render_mode"] = slide["render_mode"]
-                                    if slide.get("svg_report"):
-                                        slide_data["svg_report"] = slide["svg_report"]
-                                    if slide.get("_generation_degraded"):
-                                        slide_data["generation_failed"] = True
-                                        slide_data["generation_error"] = "页面生成尚未通过校验，请重新生成此页。"
-                                    while len(project.slides_data) <= idx:
-                                        project.slides_data.append(None)
-                                    project.slides_data[idx] = slide_data
+                        if skipped_any:
+                            await sync_ppt_creation_progress()
+                        if not in_flight:
+                            continue
 
-                                    # 保存到数据库
-                                    try:
-                                        from ..db_project_manager import DatabaseProjectManager
-                                        db_manager = DatabaseProjectManager()
-                                        project.updated_at = time.time()
-                                        if slide_data.get("generation_failed"):
-                                            failed_slide_indices.add(idx)
-                                        else:
-                                            generated_slide_indices.add(idx)
-                                        await db_manager.save_single_slide(project_id, idx, slide_data, skip_if_user_edited=True)
-                                        logger.info(f"Successfully saved slide {idx+1} to database for project {project_id}")
-                                    except Exception as save_error:
-                                        logger.error(f"Failed to save slide {idx+1} to database: {save_error}")
+                        # 等待任一页完成；超时只为及时响应停止请求
+                        done, _ = await asyncio.wait(
+                            in_flight,
+                            timeout=CANCEL_POLL_SECONDS,
+                            return_when=asyncio.FIRST_COMPLETED,
+                        )
+                        for task in sorted(done, key=lambda t: in_flight[t]):
+                            idx = in_flight.pop(task)
+                            html_content, error = task.result()
+                            if error:
+                                logger.error(f"❌ 第{idx+1}页生成失败: {error}")
+                            slide_data = self._build_generated_slide_record(
+                                slides[idx], idx, html_content, error
+                            )
+                            generation_failed = bool(slide_data.get("generation_failed"))
+                            if not generation_failed:
+                                logger.info(f"✅ 第{idx+1}页生成成功")
 
-                                    # 发送幻灯片数据
-                                    slide_response = {'type': 'slide', 'slide_data': slide_data}
-                                    yield f"data: {json.dumps(slide_response)}\n\n"
-                                    processed_slide_indices.add(idx)
-                                    await sync_ppt_creation_progress()
+                            while len(project.slides_data) <= idx:
+                                project.slides_data.append(None)
+                            project.slides_data[idx] = slide_data
 
-                                except Exception as e:
-                                    logger.error(f"Error generating slide {idx+1}: {e}")
-                                    # 发送错误幻灯片
-                                    error_slide = {
-                                        "page_number": idx + 1,
-                                        "title": slide.get('title', f'第{idx+1}页'),
-                                        "html_content": f"<div style='padding: 50px; text-align: center; color: red;'>生成失败：{str(e)}</div>",
-                                        # Flagged so the skip-existing check re-generates
-                                        # this page instead of treating it as finished.
-                                        "generation_failed": True,
-                                        "generation_error": str(e),
-                                    }
+                            # 保存到数据库（重连/跟随模式依赖已保存的页面）
+                            try:
+                                from ..db_project_manager import DatabaseProjectManager
+                                project.updated_at = time.time()
+                                if generation_failed:
+                                    failed_slide_indices.add(idx)
+                                else:
+                                    generated_slide_indices.add(idx)
+                                await DatabaseProjectManager().save_single_slide(
+                                    project_id, idx, slide_data, skip_if_user_edited=True
+                                )
+                                logger.info(f"💾 第{idx+1}页已保存到数据库")
+                            except Exception as save_error:
+                                logger.error(f"保存第{idx+1}页失败: {save_error}")
 
-                                    while len(project.slides_data) <= idx:
-                                        project.slides_data.append(None)
-                                    project.slides_data[idx] = error_slide
+                            yield f"data: {json.dumps({'type': 'slide', 'slide_data': slide_data})}\n\n"
+                            processed_slide_indices.add(idx)
+                            await sync_ppt_creation_progress(
+                                {"last_error": str(error)} if error else None
+                            )
+                finally:
+                    # Stop request, client disconnect or an unexpected error: in-flight
+                    # pages are abandoned now and regenerate on the next run.
+                    for task in in_flight:
+                        task.cancel()
+                    if in_flight:
+                        await asyncio.gather(*in_flight, return_exceptions=True)
+                        logger.info("已取消 %d 个进行中的页面生成", len(in_flight))
+                    in_flight.clear()
 
-                                    # Persist error slide to DB as well (so reconnect/follow-mode can render it)
-                                    try:
-                                        from ..db_project_manager import DatabaseProjectManager
-                                        db_manager = DatabaseProjectManager()
-                                        project.updated_at = time.time()
-                                        failed_slide_indices.add(idx)
-                                        await db_manager.save_single_slide(project_id, idx, error_slide, skip_if_user_edited=True)
-                                    except Exception as save_error:
-                                        logger.error(f"Failed to save error slide {idx+1} to database: {save_error}")
-
-                                    error_response = {'type': 'slide', 'slide_data': error_slide}
-                                    yield f"data: {json.dumps(error_response)}\n\n"
-                                    processed_slide_indices.add(idx)
-                                    await sync_ppt_creation_progress({"last_error": str(e)})
-
-                    # 移动到下一批
-                    i = batch_end
+                if cancelled:
+                    cancel_message = "已收到停止请求，已停止生成。"
+                    try:
+                        if db_manager_status is None:
+                            from ..db_project_manager import DatabaseProjectManager
+                            db_manager_status = DatabaseProjectManager()
+                        await db_manager_status.update_stage_status(
+                            project_id,
+                            "ppt_creation",
+                            "cancelled",
+                            None,
+                            {"message": cancel_message, "cancelled_at": time.time()}
+                        )
+                    except Exception:
+                        pass
+                    yield f"data: {json.dumps({'type': 'error', 'message': cancel_message})}\n\n"
+                    return
 
                 # Generate combined HTML
                 project.slides_html = self._combine_slides_to_full_html(
