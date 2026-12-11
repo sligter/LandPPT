@@ -112,6 +112,7 @@ async def confirm_project_requirements(
     unattended_notify_email: bool = Form(False),
     unattended_template_mode: str = Form("auto"),
     unattended_template_id: str = Form(""),
+    unattended_speech_template_id: str = Form(""),
     user: User = Depends(get_current_user_required)
 ):
     """Confirm project requirements and generate TODO list - 支持多文件上传和联网搜索集成"""
@@ -269,6 +270,7 @@ async def confirm_project_requirements(
                 notify_email=unattended_notify_email,
                 template_mode=unattended_template_mode,
                 template_id=unattended_template_id,
+                speech_template_id=unattended_speech_template_id,
             ),
         }
 

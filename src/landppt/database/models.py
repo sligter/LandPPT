@@ -437,6 +437,33 @@ class SpeechScript(Base):
         )
 
 
+class SpeechStyleTemplate(Base):
+    """A user's reusable speech-script style settings, shared across projects."""
+    __tablename__ = "speech_style_templates"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    settings: Mapped[Dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[float] = mapped_column(Float, default=time.time)
+    updated_at: Mapped[float] = mapped_column(Float, default=time.time, onupdate=time.time)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "name", name="uq_speech_style_template_name"),
+    )
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "settings": dict(self.settings or {}),
+            "created_at": self.created_at,
+            "updated_at": self.updated_at,
+        }
+
+
 class NarrationAudio(Base):
     """Narration audio cache for slide-level TTS output."""
 

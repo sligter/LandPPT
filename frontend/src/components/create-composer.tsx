@@ -14,8 +14,9 @@ const TemplatePackages = lazy(() => import('../pages/template-packages'));
 
 const audienceOptions = ['企业管理层', '技术团队', '销售团队', '学生群体', '学术研究者', '投资人', '客户群体', '培训学员', '项目团队', '行业专家', '普通大众', '自定义'];
 const choices = (pairs: string[][]) => pairs.map(([value, label]) => ({ value, label }));
+const speechStages = ['speech_script', 'narration_audio', 'video'];
 const stages = choices([['outline', '生成大纲'], ['template', '选择模板'], ['ppt', '生成 PPT'], ['speech_script', '生成演讲稿'], ['narration_audio', '生成配音'], ['video', '导出讲解视频']]);
-const defaults = { topic: '', requirements: '', content_mode: 'presentation', scenario: 'general', audience_type: '普通大众', custom_audience: '', page_count_mode: 'ai_decide', min_pages: 8, max_pages: 15, ppt_style: 'general', custom_style_prompt: '', language: 'zh', render_mode: 'html', generation_mode: 'freeform', package_version_id: '', network_mode: false, include_transition_pages: false, include_page_numbers: true, file_processing_mode: 'markitdown', content_analysis_depth: 'fast', content_urls: '', unattended_mode: false, unattended_template_mode: 'auto', unattended_template_id: '', stop_at_stage: 'ppt', unattended_notify_in_app: true, unattended_notify_email: false };
+const defaults = { topic: '', requirements: '', content_mode: 'presentation', scenario: 'general', audience_type: '普通大众', custom_audience: '', page_count_mode: 'ai_decide', min_pages: 8, max_pages: 15, ppt_style: 'general', custom_style_prompt: '', language: 'zh', render_mode: 'html', generation_mode: 'freeform', package_version_id: '', network_mode: false, include_transition_pages: false, include_page_numbers: true, file_processing_mode: 'markitdown', content_analysis_depth: 'fast', content_urls: '', unattended_mode: false, unattended_template_mode: 'auto', unattended_template_id: '', unattended_speech_template_id: '', stop_at_stage: 'ppt', unattended_notify_in_app: true, unattended_notify_email: false };
 const urls = (value: string) => String(value || '').split(/[\n,;\t ]+/).map(item => item.trim()).filter(Boolean).slice(0, 50);
 function projectURL(value: unknown) {
   if (typeof value !== 'string' || !value) return '';
@@ -57,6 +58,21 @@ function ComposerForm({ data, compact }: { data: ApiData; compact: boolean }) {
   const sourceSummary = [files.length ? `${files.length} 个附件` : '', links.length ? `${links.length} 个链接` : ''].filter(Boolean).join(' · ') || '未添加资料';
   const styleSummary = pptStyleOptions.find(option => option.value === selectedStyle)?.label;
   const settingsSummary = [values.language === 'en' ? 'English' : '中文', values.page_count_mode === 'custom_range' ? `${values.min_pages || defaults.min_pages}–${values.max_pages || defaults.max_pages} 页` : 'AI 智能页数', styleSummary, ...(values.network_mode ? ['联网研究'] : [])].filter(Boolean).join(' · ');
+  const [speechTemplates, setSpeechTemplates] = useState<ApiData[] | null>(null);
+  const wantsSpeechTemplates = !!data.user?.is_admin && !!values.unattended_mode && speechStages.includes(values.stop_at_stage);
+  useEffect(() => {
+    if (!wantsSpeechTemplates || speechTemplates) return;
+    const controller = new AbortController();
+    request('/api/speech-style-templates', 'GET', undefined, controller.signal).then(result => {
+      if (controller.signal.aborted) return;
+      const list = Array.isArray(result.templates) ? result.templates : [];
+      setSpeechTemplates(list);
+      // A remembered draft may point at a template that has since been deleted.
+      const current = form.getFieldValue('unattended_speech_template_id');
+      if (current && !list.some((item: ApiData) => String(item.id) === String(current))) form.setFieldValue('unattended_speech_template_id', '');
+    }).catch(() => { if (!controller.signal.aborted) setSpeechTemplates([]); });
+    return () => controller.abort();
+  }, [wantsSpeechTemplates, speechTemplates, form]);
   useEffect(() => {
     if (!fast) return;
     const controller = new AbortController(); setPackageLoading(true); setPackageError('');
@@ -90,7 +106,7 @@ function ComposerForm({ data, compact }: { data: ApiData; compact: boolean }) {
     if (min > max) [min, max] = [max, min];
     form.setFieldsValue({ min_pages: min, max_pages: max });
     remember();
-    Object.assign(input, { min_pages: min, max_pages: max, render_mode: usePackage ? 'svg' : input.render_mode, package_version_id: usePackage ? input.package_version_id : '0', unattended_mode: !!data.user?.is_admin && !!input.unattended_mode, unattended_template_id: input.unattended_template_mode === 'global' ? input.unattended_template_id : '' });
+    Object.assign(input, { min_pages: min, max_pages: max, render_mode: usePackage ? 'svg' : input.render_mode, package_version_id: usePackage ? input.package_version_id : '0', unattended_mode: !!data.user?.is_admin && !!input.unattended_mode, unattended_template_id: input.unattended_template_mode === 'global' ? input.unattended_template_id : '', unattended_speech_template_id: speechStages.includes(input.stop_at_stage) ? input.unattended_speech_template_id : '' });
     const body = new FormData();
     for (const key of Object.keys(defaults).filter(key => key !== 'content_urls')) {
       const value = input[key]; body.append(key, typeof value === 'boolean' ? String(value) : String(value ?? '').trim());
@@ -181,6 +197,9 @@ function ComposerForm({ data, compact }: { data: ApiData; compact: boolean }) {
           {select('stop_at_stage', '停止阶段', stages)}
           {!isVideo && select('unattended_template_mode', '无人值守模板', choices([['auto', '使用我的默认模板'], ['global', '指定已有模板'], ['free', '自由模板（AI 按大纲生成）']]))}
           {values.unattended_template_mode === 'global' && <Form.Item name="unattended_template_id" label="选择模板"><Select aria-label="选择模板" placeholder="暂无可用模板" options={(data.templateOptions || []).map((item: ApiData) => ({ value: String(item.id), label: item.name + (item.is_default ? '（默认）' : '') }))} /></Form.Item>}
+          {wantsSpeechTemplates && <Form.Item name="unattended_speech_template_id" label="演讲稿风格模板" extra={speechTemplates && !speechTemplates.length ? '还没有风格模板，可在编辑器的“生成演讲稿”中保存。' : undefined}>
+            <Select aria-label="演讲稿风格模板" loading={!speechTemplates} disabled={pending} options={[{ value: '', label: '默认风格' }, ...(speechTemplates || []).map((item: ApiData) => ({ value: String(item.id), label: item.name }))]} />
+          </Form.Item>}
         </div>
         <div className="create-option-row">{check('unattended_notify_in_app', '系统通知')}{check('unattended_notify_email', '邮件通知')}</div>
       </div>}

@@ -878,3 +878,24 @@
     border-color: var(--lp-border-strong);
 }
 
+
+.speech-style-template-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.speech-style-template-row .speech-form-select {
+    flex: 1 1 220px;
+    min-width: 0;
+}
+
+.speech-style-template-row .speech-btn {
+    flex: 0 0 auto;
+}
+
+.speech-style-template-row .speech-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}

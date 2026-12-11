@@ -265,6 +265,7 @@ async def web_create_project_and_confirm(
     unattended_notify_email: bool = Form(False),
     unattended_template_mode: str = Form("auto"),
     unattended_template_id: str = Form(""),
+    unattended_speech_template_id: str = Form(""),
     user: User = Depends(get_current_user_required),
 ):
     """一步式创建项目并确认需求，直接进入大纲生成阶段。"""
@@ -363,6 +364,7 @@ async def web_create_project_and_confirm(
                 notify_email=unattended_notify_email,
                 template_mode=unattended_template_mode,
                 template_id=unattended_template_id,
+                speech_template_id=unattended_speech_template_id,
             ),
         }
         if saved_file_metadata:

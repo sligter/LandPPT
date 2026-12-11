@@ -50,6 +50,7 @@ class UnattendedStartRequest(BaseModel):
     notify_in_app: Optional[bool] = None
     notify_email: Optional[bool] = None
     speech_requirements: str = Field(default="", max_length=1600)
+    speech_template_id: int | None = Field(default=None, ge=1)
     target_duration_seconds: int | None = Field(default=None, ge=1, le=7200)
     max_duration_seconds: int | None = Field(default=None, ge=1, le=7200)
     start_from: Literal["speech_script", "video"] | None = None

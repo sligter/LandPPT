@@ -228,6 +228,7 @@ async def maybe_start_unattended_run(
                 "notify_email": settings.get("notify_email"),
                 "template_mode": settings.get("template_mode"),
                 "template_id": settings.get("template_id"),
+                "speech_template_id": settings.get("speech_template_id"),
             },
             language=language,
         )
@@ -270,8 +271,11 @@ def build_unattended_requirements(
     notify_email: bool,
     template_mode: Optional[str] = None,
     template_id: Optional[str] = None,
+    speech_template_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """The `unattended` block stored inside confirmed_requirements."""
+    from ...services.unattended_service import _positive_int
+
     mode = (template_mode or "auto").strip().lower()
     if mode not in TEMPLATE_MODES:
         mode = "auto"
@@ -287,4 +291,5 @@ def build_unattended_requirements(
         "notify_email": bool(notify_email),
         "template_mode": mode,
         "template_id": resolved_id if mode == "global" else None,
+        "speech_template_id": _positive_int(speech_template_id),
     }

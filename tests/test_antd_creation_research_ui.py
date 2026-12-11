@@ -262,6 +262,7 @@ def test_default_payload_and_failed_creation_preserve_draft(ui_page):
         stop_at_stage="ppt",
         unattended_template_mode="auto",
         unattended_template_id="",
+        unattended_speech_template_id="",
         unattended_notify_in_app="true",
         unattended_notify_email="false",
     )
@@ -815,3 +816,53 @@ def test_creation_selects_remain_readable_and_support_mouse_and_keyboard(
     expect(content).to_have_attribute("title", current)
     expect(combo).to_have_attribute("aria-expanded", "false")
     assert not state["writes"]
+
+
+def speech_templates(page, templates):
+    page.route(
+        "**/api/speech-style-templates",
+        lambda route: route.fulfill(json=dict(success=True, templates=templates)),
+    )
+
+
+def test_unattended_speech_style_template_reaches_payload(ui_page):
+    page, load = ui_page
+    state = api(page)
+    speech_templates(page, [dict(id=7, name="路演说服型", settings={}), dict(id=8, name="课堂讲解", settings={})])
+    creation(page, load, unattended_defaults=dict(stop_after="ppt", notify_in_app=True, notify_email=False))
+    page.get_by_role("textbox", name="PPT 主题").fill("讲稿模板")
+    page.get_by_role("checkbox", name="无人值守", exact=True).check()
+    # Only stages that generate speech scripts offer a speech style.
+    expect(page.get_by_role("combobox", name="演讲稿风格模板")).to_have_count(0)
+    select(page, "停止阶段", "导出讲解视频")
+    expect(page.get_by_role("combobox", name="演讲稿风格模板")).to_be_visible()
+    select(page, "演讲稿风格模板", "课堂讲解")
+    page.get_by_role("button", name="开始生成", exact=True).click()
+    expect(page.get_by_text("保留草稿供重试")).to_be_visible()
+    fields = state["writes"][0][3][0]
+    assert fields["stop_at_stage"] == "video"
+    assert fields["unattended_speech_template_id"] == "8"
+
+
+def test_speech_template_is_dropped_when_run_stops_before_speech(ui_page):
+    page, load = ui_page
+    state = api(page)
+    speech_templates(page, [dict(id=7, name="路演说服型", settings={})])
+    creation(page, load, unattended_defaults=dict(stop_after="speech_script", notify_in_app=True, notify_email=False))
+    page.get_by_role("textbox", name="PPT 主题").fill("讲稿模板")
+    page.get_by_role("checkbox", name="无人值守", exact=True).check()
+    select(page, "演讲稿风格模板", "路演说服型")
+    select(page, "停止阶段", "生成 PPT")
+    expect(page.get_by_role("combobox", name="演讲稿风格模板")).to_have_count(0)
+    page.get_by_role("button", name="开始生成", exact=True).click()
+    expect(page.get_by_text("保留草稿供重试")).to_be_visible()
+    assert state["writes"][0][3][0]["unattended_speech_template_id"] == ""
+
+
+def test_empty_speech_template_list_explains_where_to_create_one(ui_page):
+    page, load = ui_page
+    api(page)
+    speech_templates(page, [])
+    creation(page, load, unattended_defaults=dict(stop_after="video", notify_in_app=True, notify_email=False))
+    page.get_by_role("checkbox", name="无人值守", exact=True).check()
+    expect(page.get_by_text("还没有风格模板，可在编辑器的“生成演讲稿”中保存。")).to_be_visible()

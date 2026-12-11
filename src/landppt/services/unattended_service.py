@@ -83,6 +83,17 @@ def planned_stage_ids(stop_after: Optional[str]) -> List[str]:
     return STAGE_IDS[: STAGE_IDS.index(stop) + 1]
 
 
+def _positive_int(value: Any) -> Optional[int]:
+    """A positive integer id, or None for blank/invalid input (form posts strings)."""
+    if isinstance(value, bool):
+        return None
+    try:
+        number = int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    return number if number > 0 else None
+
+
 def build_config(raw: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Normalize a user/UI supplied config dict into the shape the runner expects."""
     raw = raw or {}
@@ -138,6 +149,7 @@ def build_config(raw: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         "notify_in_app": _flag("notify_in_app", True),
         "notify_email": _flag("notify_email", False),
         "speech_requirements": str(raw.get("speech_requirements") or "").strip(),
+        "speech_template_id": _positive_int(raw.get("speech_template_id")),
         "target_duration_seconds": raw.get("target_duration_seconds"),
         "max_duration_seconds": raw.get("max_duration_seconds"),
         "start_from": raw.get("start_from"),
@@ -814,14 +826,38 @@ class UnattendedPipelineRunner:
             detail={"slide_count": len(rendered)},
         )
 
+    async def _speech_style_fields(self) -> Dict[str, Any]:
+        """Speech style for this run: the chosen style template, else the defaults.
+
+        A deleted template must not fail an unattended run; it falls back to the
+        default style and says so in the log.
+        """
+        from . import speech_style_templates as style_templates
+
+        extra = self.config.get("speech_requirements") or None
+        template_id = self.config.get("speech_template_id")
+        settings: Dict[str, Any] = {}
+        if template_id and self.user_id is not None:
+            try:
+                template = await style_templates.get_template(self.user_id, int(template_id))
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Could not load speech style template %s: %s", template_id, exc)
+                template = None
+            if template:
+                settings = template["settings"]
+                logger.info("Unattended run %s uses speech style template %r", self.project_id, template["name"])
+            else:
+                logger.warning(
+                    "Speech style template %s not found for user %s; using the default style",
+                    template_id, self.user_id,
+                )
+        return style_templates.customization_fields(settings, extra_style_prompt=extra)
+
     async def _run_speech_script(self) -> None:
         from .speech_script_repository import SpeechScriptRepository
         from .speech_script_service import (
-            LanguageComplexity,
             SpeechScriptCustomization,
             SpeechScriptService,
-            SpeechTone,
-            TargetAudience,
         )
 
         project = await self._load_project()
@@ -863,13 +899,10 @@ class UnattendedPipelineRunner:
         duration_target = self.config["target_duration_seconds"] or duration_limit
         if duration_target and duration_limit:
             duration_target = min(duration_target, max(1, int(duration_limit * 0.88)))
+        style = await self._speech_style_fields()
         customization = SpeechScriptCustomization(
             language=self.language,
-            tone=SpeechTone.CONVERSATIONAL,
-            target_audience=TargetAudience.GENERAL_PUBLIC,
-            language_complexity=LanguageComplexity.MODERATE,
-            speaking_pace="normal",
-            custom_style_prompt=self.config["speech_requirements"] or None,
+            **style,
             target_seconds=(
                 max(1, duration_target // len(slides)) if duration_target else None
             ),

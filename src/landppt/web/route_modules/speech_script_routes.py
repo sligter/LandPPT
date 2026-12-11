@@ -81,6 +81,71 @@ def _safe_speech_enum(enum_cls, raw_value, default_value):
         return default_value
 
 
+class SpeechStyleTemplateCreateRequest(BaseModel):
+    name: str
+    settings: Dict[str, Any]
+
+
+class SpeechStyleTemplateUpdateRequest(BaseModel):
+    name: Optional[str] = None
+    settings: Optional[Dict[str, Any]] = None
+
+
+def _style_template_error(error) -> JSONResponse:
+    return JSONResponse({"success": False, "error": str(error)}, status_code=error.status_code)
+
+
+@router.get("/api/speech-style-templates")
+async def list_speech_style_templates(user: User = Depends(get_current_user_required)):
+    """The current user's speech style templates, usable in any of their projects."""
+    from ...services import speech_style_templates as store
+
+    return {"success": True, "templates": await store.list_templates(user.id)}
+
+
+@router.post("/api/speech-style-templates")
+async def create_speech_style_template(
+    request: SpeechStyleTemplateCreateRequest,
+    user: User = Depends(get_current_user_required),
+):
+    from ...services import speech_style_templates as store
+
+    try:
+        template = await store.create_template(user.id, request.name, request.settings)
+    except store.SpeechStyleTemplateError as error:
+        return _style_template_error(error)
+    return {"success": True, "template": template}
+
+
+@router.put("/api/speech-style-templates/{template_id}")
+async def update_speech_style_template(
+    template_id: int,
+    request: SpeechStyleTemplateUpdateRequest,
+    user: User = Depends(get_current_user_required),
+):
+    from ...services import speech_style_templates as store
+
+    try:
+        template = await store.update_template(user.id, template_id, request.name, request.settings)
+    except store.SpeechStyleTemplateError as error:
+        return _style_template_error(error)
+    if template is None:
+        raise HTTPException(status_code=404, detail="模板不存在")
+    return {"success": True, "template": template}
+
+
+@router.delete("/api/speech-style-templates/{template_id}")
+async def delete_speech_style_template(
+    template_id: int,
+    user: User = Depends(get_current_user_required),
+):
+    from ...services import speech_style_templates as store
+
+    if not await store.delete_template(user.id, template_id):
+        raise HTTPException(status_code=404, detail="模板不存在")
+    return {"success": True}
+
+
 @router.post("/api/projects/{project_id}/speech-script/generate")
 async def generate_speech_script(
     project_id: str,

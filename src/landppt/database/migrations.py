@@ -218,6 +218,26 @@ class DatabaseMigration:
             "down": self._migration_022_down,
         })
 
+        self.migrations.append({
+            "version": "023",
+            "name": "add_speech_style_templates",
+            "description": "Persist per-user reusable speech script style templates",
+            "up": self._migration_023_up,
+            "down": self._migration_023_down,
+        })
+
+    async def _migration_023_up(self, session: AsyncSession):
+        from .models import SpeechStyleTemplate
+
+        connection = await session.connection()
+        await connection.run_sync(
+            lambda conn: SpeechStyleTemplate.__table__.create(conn, checkfirst=True)
+        )
+
+    async def _migration_023_down(self, session: AsyncSession):
+        # Keep saved user templates when rolling back application code.
+        raise RuntimeError("Migration 023 contains user templates; automatic rollback is disabled")
+
     async def _migration_022_up(self, session: AsyncSession):
         from .models import UserAPIKey
 

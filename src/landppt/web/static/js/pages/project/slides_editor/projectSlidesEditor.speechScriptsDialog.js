@@ -117,6 +117,18 @@
                             <div class="speech-section">
                                 <h6 class="speech-section-title">自定义选项</h6>
                                 <div class="speech-config-grid">
+                                    <div class="speech-config-card speech-config-card-full speech-style-template-card">
+                                        <div class="speech-config-title">风格模板</div>
+                                        <div class="speech-config-description">把下面的全部选项存成模板，在你的任意项目中一键套用。</div>
+                                        <div class="speech-style-template-row">
+                                            <select class="speech-form-select" id="speechStyleTemplate" aria-label="风格模板" onchange="onSpeechStyleTemplateChange()">
+                                                <option value="">不使用模板</option>
+                                            </select>
+                                            <button type="button" class="speech-btn speech-btn-outline" onclick="saveSpeechStyleTemplateAs()">另存为模板</button>
+                                            <button type="button" class="speech-btn speech-btn-outline" id="speechStyleTemplateUpdate" onclick="updateSpeechStyleTemplate()" disabled>保存修改</button>
+                                            <button type="button" class="speech-btn speech-btn-outline" id="speechStyleTemplateDelete" onclick="deleteSpeechStyleTemplate()" disabled>删除</button>
+                                        </div>
+                                    </div>
                                     <div class="speech-config-card">
                                         <div class="speech-config-title">语言</div>
                                         <div class="speech-config-description">默认中文，可切换生成英文演讲稿。</div>
@@ -258,6 +270,167 @@
 
             // Initialize the dialog
             initializeSpeechScriptDialog();
+            loadSpeechStyleTemplates();
+        }
+
+        // ---- Speech style templates (per user, shared across projects) ----
+        const SPEECH_STYLE_TEMPLATE_KEY = 'landppt.speechStyleTemplateId';
+        let speechStyleTemplates = [];
+
+        function collectSpeechStyleSettings() {
+            const value = id => document.getElementById(id)?.value || '';
+            return {
+                language: value('speechLanguage') || 'zh',
+                tone: value('speechTone') || 'conversational',
+                custom_tone: value('customTone').trim(),
+                target_audience: value('targetAudience') || 'general_public',
+                custom_audience: value('customAudience').trim(),
+                language_complexity: value('languageComplexity') || 'moderate',
+                speaking_pace: value('speakingPace') || 'normal',
+                include_transitions: !!document.getElementById('includeTransitions')?.checked,
+                custom_style_prompt: value('customStylePrompt').trim()
+            };
+        }
+
+        function applySpeechStyleSettings(settings) {
+            const set = (id, val) => {
+                const el = document.getElementById(id);
+                // Ignore values the select does not offer, keeping its current choice.
+                if (el && val != null && (el.tagName !== 'SELECT' || [...el.options].some(o => o.value === val))) {
+                    el.value = val;
+                    // `input`, not `change`: the tone/audience onchange toggles clear the custom text.
+                    // The event lets the antd mirrors of these native controls re-render.
+                    el.dispatchEvent(new Event('input', { bubbles: true }));
+                }
+            };
+            set('speechLanguage', settings.language);
+            set('speechTone', settings.tone);
+            set('customTone', settings.custom_tone || '');
+            set('targetAudience', settings.target_audience);
+            set('customAudience', settings.custom_audience || '');
+            set('languageComplexity', settings.language_complexity);
+            set('speakingPace', settings.speaking_pace);
+            set('customStylePrompt', settings.custom_style_prompt || '');
+            const transitions = document.getElementById('includeTransitions');
+            if (transitions) {
+                transitions.checked = settings.include_transitions !== false;
+                transitions.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+            // Show/hide the custom inputs without the toggles' clear-and-focus side effects.
+            const tone = document.getElementById('customToneContainer');
+            if (tone) tone.style.display = settings.tone === 'custom' ? 'block' : 'none';
+            const audience = document.getElementById('customAudienceContainer');
+            if (audience) audience.style.display = settings.target_audience === 'custom' ? 'block' : 'none';
+        }
+
+        function selectedSpeechStyleTemplate() {
+            const id = Number(document.getElementById('speechStyleTemplate')?.value || 0);
+            return speechStyleTemplates.find(t => t.id === id) || null;
+        }
+
+        function renderSpeechStyleTemplateOptions(selectedId) {
+            const select = document.getElementById('speechStyleTemplate');
+            if (!select) return;
+            select.replaceChildren(new Option('不使用模板', ''));
+            speechStyleTemplates.forEach(t => select.appendChild(new Option(t.name, String(t.id))));
+            select.value = speechStyleTemplates.some(t => t.id === selectedId) ? String(selectedId) : '';
+            const hasSelection = !!select.value;
+            document.getElementById('speechStyleTemplateUpdate').disabled = !hasSelection;
+            document.getElementById('speechStyleTemplateDelete').disabled = !hasSelection;
+        }
+
+        function rememberSpeechStyleTemplate(id) {
+            try {
+                if (id) localStorage.setItem(SPEECH_STYLE_TEMPLATE_KEY, String(id));
+                else localStorage.removeItem(SPEECH_STYLE_TEMPLATE_KEY);
+            } catch (_) { /* storage unavailable */ }
+        }
+
+        async function speechStyleTemplateRequest(path, options = {}) {
+            const response = await fetch(`/api/speech-style-templates${path}`, {
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                ...options
+            });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok || result.success === false) {
+                throw new Error(result.error || result.detail || `HTTP ${response.status}`);
+            }
+            return result;
+        }
+
+        async function loadSpeechStyleTemplates() {
+            try {
+                const result = await speechStyleTemplateRequest('');
+                if (!document.getElementById('speechStyleTemplate')) return; // dialog closed meanwhile
+                speechStyleTemplates = result.templates || [];
+                let lastId = 0;
+                try { lastId = Number(localStorage.getItem(SPEECH_STYLE_TEMPLATE_KEY) || 0); } catch (_) { }
+                renderSpeechStyleTemplateOptions(lastId);
+                const last = selectedSpeechStyleTemplate();
+                if (last) applySpeechStyleSettings(last.settings || {});
+                else if (lastId) rememberSpeechStyleTemplate(0);
+            } catch (error) {
+                console.warn('Failed to load speech style templates:', error);
+            }
+        }
+
+        function onSpeechStyleTemplateChange() {
+            const template = selectedSpeechStyleTemplate();
+            renderSpeechStyleTemplateOptions(template ? template.id : 0);
+            rememberSpeechStyleTemplate(template ? template.id : 0);
+            if (template) applySpeechStyleSettings(template.settings || {});
+        }
+
+        async function saveSpeechStyleTemplateAs() {
+            const name = await Notify.prompt('模板名称', {
+                defaultValue: selectedSpeechStyleTemplate()?.name ? `${selectedSpeechStyleTemplate().name} 副本` : '',
+                placeholder: '例如：路演说服型、课堂讲解型'
+            });
+            if (name == null || !name.trim()) return;
+            try {
+                const result = await speechStyleTemplateRequest('', {
+                    method: 'POST',
+                    body: JSON.stringify({ name: name.trim(), settings: collectSpeechStyleSettings() })
+                });
+                speechStyleTemplates = [result.template, ...speechStyleTemplates];
+                renderSpeechStyleTemplateOptions(result.template.id);
+                rememberSpeechStyleTemplate(result.template.id);
+                showNotification(`已保存风格模板「${result.template.name}」`, 'success');
+            } catch (error) {
+                showNotification(`保存模板失败：${error.message}`, 'error');
+            }
+        }
+
+        async function updateSpeechStyleTemplate() {
+            const template = selectedSpeechStyleTemplate();
+            if (!template) return;
+            try {
+                const result = await speechStyleTemplateRequest(`/${template.id}`, {
+                    method: 'PUT',
+                    body: JSON.stringify({ settings: collectSpeechStyleSettings() })
+                });
+                speechStyleTemplates = speechStyleTemplates.map(t => t.id === template.id ? result.template : t);
+                renderSpeechStyleTemplateOptions(template.id);
+                showNotification(`已更新风格模板「${template.name}」`, 'success');
+            } catch (error) {
+                showNotification(`更新模板失败：${error.message}`, 'error');
+            }
+        }
+
+        async function deleteSpeechStyleTemplate() {
+            const template = selectedSpeechStyleTemplate();
+            if (!template) return;
+            if (!(await Notify.confirm(`确定删除风格模板「${template.name}」吗？其他项目也将无法再使用它。`, { danger: true }))) return;
+            try {
+                await speechStyleTemplateRequest(`/${template.id}`, { method: 'DELETE' });
+                speechStyleTemplates = speechStyleTemplates.filter(t => t.id !== template.id);
+                renderSpeechStyleTemplateOptions(0);
+                rememberSpeechStyleTemplate(0);
+                showNotification(`已删除风格模板「${template.name}」`, 'success');
+            } catch (error) {
+                showNotification(`删除模板失败：${error.message}`, 'error');
+            }
         }
 
         function initializeSpeechScriptDialog() {

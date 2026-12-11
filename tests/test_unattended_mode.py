@@ -1443,7 +1443,8 @@ def test_migration_018_is_registered_once():
     assert versions.count("018") == 1
     assert versions.count("021") == 1
     assert versions.count("022") == 1
-    assert versions[-1] == "022"
+    assert versions.count("023") == 1
+    assert versions[-1] == "023"
     assert sorted(versions) == versions, "migrations must stay in ascending order"
 
 
