@@ -38,7 +38,10 @@ function waitForCaptureLoad(frame) {
 async function withSlideCaptureFrame(index, capture) {
     const mainFrame = document.getElementById('slideFrame');
     const continuousFrame = document.querySelector(`.continuous-slide[data-slide-index="${index}"] iframe`);
-    const rendered = frame => frame && frame.contentWindow?.innerWidth > 0 && frame.contentWindow?.innerHeight > 0;
+    // A frame hidden after it was shown keeps its old innerWidth/innerHeight,
+    // so also require it to have a layout box.
+    const rendered = frame => frame && frame.getClientRects().length > 0
+        && frame.contentWindow?.innerWidth > 0 && frame.contentWindow?.innerHeight > 0;
     let frame = rendered(continuousFrame) ? continuousFrame : mainFrame;
     let temporary = false;
     try {

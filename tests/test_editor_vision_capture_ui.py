@@ -17,6 +17,8 @@ ARTWORK = '<html><body style="margin:0;width:1280px;height:720px"><main style="p
 def prepare(page, load, monkeypatch, html=ARTWORK):
     monkeypatch.setattr(editor, "HTML", html)
     state = workspace(page, load)
+    # Continuous preview is off by default; these captures start from it.
+    page.get_by_role("button", name="连续预览", exact=True).click()
     expect(
         page.locator('.continuous-slide[data-slide-index="0"] iframe')
     ).to_be_visible()

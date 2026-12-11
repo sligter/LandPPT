@@ -26,6 +26,8 @@ def test_workspace_panels_and_original_continuous_previews(ui_page, width, heigh
     page, load = ui_page
     page.set_viewport_size({"width": width, "height": height})
     state = workspace(page, load)
+    expect(page.get_by_role("region", name="连续幻灯片预览")).to_have_count(0)
+    page.get_by_role("button", name="连续预览", exact=True).click()
     expect(page.get_by_role("region", name="连续幻灯片预览")).to_be_visible()
     expect(page.locator(".continuous-preview iframe")).to_have_count(2)
     assert page.locator(".continuous-preview iframe").first.get_attribute("srcdoc") == HTML
@@ -59,6 +61,7 @@ def test_workspace_switches_in_place_and_preserves_editor_document(ui_page):
     tabs.get_by_text("生成", exact=True).click()
     expect(page.locator(".generator-ant-workspace")).to_be_visible()
     tabs.get_by_text("编辑", exact=True).click()
+    page.get_by_role("button", name="连续预览", exact=True).click()
     expect(page.get_by_role("region", name="连续幻灯片预览")).to_be_visible()
     page.get_by_role("button", name="编辑第 2 页").click()
     expect(page.locator("#slideFrame")).to_be_visible()

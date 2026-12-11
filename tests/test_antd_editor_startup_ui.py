@@ -90,6 +90,9 @@ def test_editor_stages_native_nodes_until_workspace_is_ready(
             route.fulfill(body=asset.read_bytes(), content_type="text/javascript")
         expect(page.locator(".editor-mount")).to_have_attribute("aria-busy", "false")
         expect(page.get_by_role("status", name="正在打开编辑器")).to_have_count(0)
+        # Continuous preview is off by default; open it to check its frames.
+        expect(page.get_by_role("region", name="连续幻灯片预览")).to_have_count(0)
+        page.get_by_role("button", name="连续预览", exact=True).click()
         expect(page.get_by_role("region", name="连续幻灯片预览")).to_be_visible()
         assert page.locator("body > .editor-container").count() == 0
         page.wait_for_function("window.editorStartupFrames.ready > 1")

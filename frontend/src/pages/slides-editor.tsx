@@ -105,7 +105,7 @@ export default function SlidesEditor({ data }: { data: ApiData }) {
     return ['overview', 'planning', 'generate', 'slides', 'sources', 'exports'].includes(query || '') ? query as WorkspaceView : data.workspaceView || 'slides';
   });
   const [visited, setVisited] = useState<Set<WorkspaceView>>(() => new Set([view]));
-  const [continuous, setContinuous] = useState(!!workspace);
+  const [continuous, setContinuous] = useState(false);
   const [railSizes, setRailSizes] = useState([340, 240]);
   const nativeContainer = useMemo(() => [document.querySelector('.editor-container')!], []);
   const nativeSidebar = useMemo(() => [document.getElementById('slidesSidebar')!], []);
