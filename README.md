@@ -340,6 +340,12 @@ uv run --extra dev pytest tests/test_app_ui.py tests/test_antd_ui.py tests/test_
 
 使用官方 `bradleylzh/landppt` 镜像 + PostgreSQL 一键部署（单节点模式，生成的文件保存在 `/app/data` 持久化卷中）。每次部署都会自动生成随机的 `SECRET_KEY` 和管理员密码（见服务变量 `LANDPPT_BOOTSTRAP_ADMIN_PASSWORD`），登录后在 AI 设置中配置提供商即可使用。
 
+### 方式七：在 Simafri 托管 VPS 上自托管
+
+[![Self-host on Simafri](https://www.simafri.com/assets/img/self-host-on-simafri.svg)](https://www.simafri.com/en/guides/self-host-landppt/)
+
+一份分步指南（英文），在托管 VPS 上用 Docker Compose 运行 Web、Worker、PostgreSQL、Valkey 与 PPTX 渲染器（生成的文件使用本地存储 `STORAGE_BACKEND=local`）。管理员通过 `LANDPPT_BOOTSTRAP_ADMIN_*` 以随机密码创建，公开注册保持关闭，Caddy 提供 HTTPS，并包含备份、恢复与升级步骤。登录后在 AI 设置中配置提供商即可使用。
+
 ---
 
 ## 使用指南

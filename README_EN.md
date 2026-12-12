@@ -336,6 +336,12 @@ uv run --extra dev pytest tests/test_app_ui.py tests/test_antd_ui.py tests/test_
 
 One-click deploy of the official `bradleylzh/landppt` image with PostgreSQL (single-node mode, generated files kept on a persistent `/app/data` volume). A random `SECRET_KEY` and admin password (service variable `LANDPPT_BOOTSTRAP_ADMIN_PASSWORD`) are generated per deployment; log in and add your AI provider in the AI settings.
 
+### Option 7: Self-host on a Simafri managed VPS
+
+[![Self-host on Simafri](https://www.simafri.com/assets/img/self-host-on-simafri.svg)](https://www.simafri.com/en/guides/self-host-landppt/)
+
+A step-by-step guide to run the web app, worker, PostgreSQL, Valkey and the PPTX renderer with Docker Compose on a managed VPS, with generated files on local storage (`STORAGE_BACKEND=local`). The admin is created with a random password through `LANDPPT_BOOTSTRAP_ADMIN_*`, public registration stays closed, Caddy provides HTTPS, and backup, restore and upgrade steps are included. Log in and add your AI provider in the AI settings.
+
 ---
 
 ## Usage Guide
