@@ -88,39 +88,16 @@ spec:
               mountPath: /app/lib
         {{- end }}
         {{- if .Values.minio.enabled }}
-        - name: wait-for-minio
+        - name: wait-for-object-storage
           image: busybox:1.36
           command:
             - sh
             - -c
             - |
               until nc -z {{ include "landppt.fullname" . }}-minio 9000; do
-                echo "waiting for minio..."; sleep 2;
+                echo "waiting for object storage..."; sleep 2;
               done
-        - name: ensure-minio-bucket
-          image: {{ .Values.minio.mcImage }}
-          env:
-            - name: MINIO_ROOT_USER
-              valueFrom:
-                secretKeyRef:
-                  name: {{ include "landppt.minioSecretName" . }}
-                  key: MINIO_ROOT_USER
-            - name: MINIO_ROOT_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: {{ include "landppt.minioSecretName" . }}
-                  key: MINIO_ROOT_PASSWORD
-            - name: S3_BUCKET
-              value: {{ .Values.storage.s3.bucket | quote }}
-          command:
-            - /bin/sh
-            - -c
-            - |
-              set -eu
-              until mc alias set local http://{{ include "landppt.fullname" . }}-minio:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"; do
-                echo "waiting for minio..."; sleep 2;
-              done
-              mc mb -p "local/$S3_BUCKET" || true
+        {{- include "landppt.ensureBucketContainer" (dict "ctx" $ "name" "ensure-bucket") | nindent 8 }}
         {{- end }}
         {{- if .Values.postgresql.enabled }}
         - name: wait-for-postgres

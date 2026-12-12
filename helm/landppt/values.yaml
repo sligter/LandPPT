@@ -123,7 +123,7 @@ storage:
     root: /app/data/artifacts
     publicBaseUrl: ""
   s3:
-    # Used when minio.enabled=false. When minio.enabled=true, the in-chart MinIO service is used.
+    # Used when minio.enabled=false. When minio.enabled=true, the in-chart RustFS service is used.
     endpointUrl: ""
     region: us-east-1
     bucket: landppt
@@ -136,10 +136,12 @@ storage:
     accessKeyId: ""
     secretAccessKey: ""
 
+# In-chart S3-compatible object store. Runs RustFS; the "minio" key and the
+# MINIO_ROOT_USER / MINIO_ROOT_PASSWORD secret keys are kept for compatibility.
+# The bucket is created with the LandPPT image, so no S3 client image is needed.
 minio:
   enabled: true
-  image: minio/minio:RELEASE.2025-04-22T22-12-26Z
-  mcImage: minio/mc:RELEASE.2025-04-16T18-13-26Z
+  image: rustfs/rustfs:1.0.7
   auth:
     existingSecret: ""
     rootUser: landppt

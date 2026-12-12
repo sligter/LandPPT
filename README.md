@@ -97,7 +97,7 @@ LandPPT 将「写大纲 → 做版式 → 配图 → 写讲稿 → 导出」整�
 5. **交付**：导出多格式，或生成公开分享链接（含讲解音频与字幕）
 
 **本地默认：** SQLite + 内存缓存，一条命令即可试用，无需 PostgreSQL / Valkey。  
-**生产推荐：** `docker compose` 编排 Web + Worker + PostgreSQL + Valkey + MinIO + PPTX 渲染器。
+**生产推荐：** `docker compose` 编排 Web + Worker + PostgreSQL + Valkey + RustFS + PPTX 渲染器。
 
 ---
 
@@ -192,7 +192,7 @@ LandPPT 将「写大纲 → 做版式 → 配图 → 写讲稿 → 导出」整�
 | 图片型 PPTX | 无 | 保真高，页内元素通常不可再编辑 |
 | 标准 PPTX（旧方式） | `APRYSE_LICENSE_KEY`（商业许可） | 可选，默认关闭 |
 | 讲解视频 | `ffmpeg`；可选 ComfyUI TTS | 可选 |
-| 生产多用户 / 后台任务 | PostgreSQL + Valkey + MinIO + Worker | 推荐 Compose 一键起 |
+| 生产多用户 / 后台任务 | PostgreSQL + Valkey + RustFS + Worker | 推荐 Compose 一键起 |
 
 > **安全提示（生产必读）**  
 > - 修改 `SECRET_KEY`、管理员密码，勿使用默认 `admin` / `admin123`  
@@ -293,7 +293,7 @@ docker logs -f landppt
 
 ### 方式四：Docker Compose（推荐生产）
 
-仓库内 `docker-compose.yml` 会启动 **landppt（Web）+ worker + PostgreSQL + Valkey + MinIO + pptx-renderer**（`minio-init` 自动建桶），适合多用户与后台任务。本地轻量体验仍推荐直接 `python run.py`。
+仓库内 `docker-compose.yml` 会启动 **landppt（Web）+ worker + PostgreSQL + Valkey + RustFS + pptx-renderer**（`rustfs-init` 自动建桶），适合多用户与后台任务。本地轻量体验仍推荐直接 `python run.py`。
 
 ```bash
 cp .env.example .env
@@ -304,7 +304,7 @@ docker compose logs -f landppt
 ```
 
 - 访问：`http://localhost:8000`（可用 `LANDPPT_PORT` 修改）  
-- MinIO 控制台：`http://localhost:9001`  
+- RustFS 控制台：`http://localhost:9001`（旧 `.env` 里的 `MINIO_ROOT_USER`/`MINIO_ROOT_PASSWORD` 仍兼容）  
 - 生产默认关闭管理员自动初始化；首次部署请设置 `LANDPPT_BOOTSTRAP_ADMIN_ENABLED=true` 及对应账号密码  
 - 镜像默认 `bradleylzh/landppt:latest`，可用 `LANDPPT_IMAGE` 覆盖  
 - PPTX 渲染镜像可用 `LANDPPT_PPTX_RENDERER_IMAGE` 覆盖；匹配版本与 Helm/Argo CD 配置见 [部署说明](deploy/README.md)。
@@ -533,7 +533,7 @@ OpenAI GPT（及兼容接口）、Anthropic Claude、Google Gemini、Azure OpenA
 
 ### Q: 生产与开发编排如何选？
 
-- **生产：** `docker compose up -d`（预构建镜像 + Web/Worker/Postgres/Valkey/MinIO/PPTX 渲染器）
+- **生产：** `docker compose up -d`（预构建镜像 + Web/Worker/Postgres/Valkey/RustFS/PPTX 渲染器）
 - **开发：** `docker compose -f docker-compose-dev.yaml up -d --build`（本地构建 + 热重载）  
 
 ### Q: 讲解音频支持哪些方式？

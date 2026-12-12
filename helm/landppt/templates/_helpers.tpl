@@ -140,7 +140,7 @@ valkey://{{ include "landppt.fullname" . }}-valkey:6379
 {{- end }}
 
 {{/*
-S3/MinIO endpoint URL.
+S3 endpoint URL (in-chart RustFS when minio.enabled=true).
 */}}
 {{- define "landppt.s3EndpointUrl" -}}
 {{- if .Values.minio.enabled -}}
@@ -164,7 +164,8 @@ Secret containing S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY.
 {{- end }}
 
 {{/*
-Secret containing MinIO root credentials.
+Secret containing the in-chart object store root credentials. The keys stay
+MINIO_ROOT_USER / MINIO_ROOT_PASSWORD so existing secrets keep working.
 */}}
 {{- define "landppt.minioSecretName" -}}
 {{- if .Values.minio.auth.existingSecret -}}
@@ -172,4 +173,68 @@ Secret containing MinIO root credentials.
 {{- else -}}
 {{ include "landppt.fullname" . }}-minio
 {{- end -}}
+{{- end }}
+
+{{/*
+Container that waits for the in-chart object store and creates the artifact
+bucket with boto3 from the LandPPT image (no separate S3 client image needed).
+Usage: include "landppt.ensureBucketContainer" (dict "ctx" $ "name" "ensure-bucket")
+*/}}
+{{- define "landppt.ensureBucketContainer" -}}
+{{- $root := .ctx -}}
+- name: {{ .name }}
+  image: "{{ $root.Values.image.repository }}:{{ $root.Values.image.tag | default $root.Chart.AppVersion }}"
+  imagePullPolicy: {{ $root.Values.image.pullPolicy }}
+  {{- with $root.Values.securityContext }}
+  securityContext:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  env:
+    - name: S3_ENDPOINT_URL
+      value: {{ include "landppt.s3EndpointUrl" $root | quote }}
+    - name: S3_REGION
+      value: {{ $root.Values.storage.s3.region | quote }}
+    - name: S3_BUCKET
+      value: {{ $root.Values.storage.s3.bucket | quote }}
+    - name: S3_ACCESS_KEY_ID
+      valueFrom:
+        secretKeyRef:
+          name: {{ include "landppt.minioSecretName" $root }}
+          key: MINIO_ROOT_USER
+    - name: S3_SECRET_ACCESS_KEY
+      valueFrom:
+        secretKeyRef:
+          name: {{ include "landppt.minioSecretName" $root }}
+          key: MINIO_ROOT_PASSWORD
+  command:
+    - /opt/venv/bin/python
+    - -c
+    - |
+      import os, time, boto3
+      from botocore.config import Config
+      from botocore.exceptions import ClientError, EndpointConnectionError
+      s3 = boto3.client(
+          "s3",
+          endpoint_url=os.environ["S3_ENDPOINT_URL"],
+          region_name=os.environ["S3_REGION"],
+          aws_access_key_id=os.environ["S3_ACCESS_KEY_ID"],
+          aws_secret_access_key=os.environ["S3_SECRET_ACCESS_KEY"],
+          config=Config(s3={"addressing_style": "path"}, retries={"max_attempts": 1}),
+      )
+      bucket = os.environ["S3_BUCKET"]
+      for attempt in range(60):
+          try:
+              s3.head_bucket(Bucket=bucket)
+              print(f"bucket {bucket} exists")
+              break
+          except EndpointConnectionError:
+              print("waiting for object storage..."); time.sleep(2)
+          except ClientError as exc:
+              if exc.response.get("Error", {}).get("Code") not in ("404", "NoSuchBucket", "NotFound"):
+                  raise
+              s3.create_bucket(Bucket=bucket)
+              print(f"bucket {bucket} created")
+              break
+      else:
+          raise SystemExit("object storage did not become reachable")
 {{- end }}

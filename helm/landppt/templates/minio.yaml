@@ -1,4 +1,6 @@
 {{- if .Values.minio.enabled }}
+# In-chart S3-compatible store. Runs RustFS; resource and value names keep the
+# historical "minio" prefix so existing releases, PVCs and secrets upgrade in place.
 apiVersion: v1
 kind: Service
 metadata:
@@ -41,40 +43,57 @@ spec:
         {{- include "landppt.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: minio
     spec:
+      securityContext:
+        # RustFS runs as UID/GID 10001 and must own /data.
+        runAsUser: 10001
+        runAsGroup: 10001
+        runAsNonRoot: true
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
       containers:
-        - name: minio
+        - name: rustfs
           image: {{ .Values.minio.image }}
-          args:
-            - server
-            - /data
-            - --console-address
-            - :9001
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
           ports:
             - name: api
               containerPort: 9000
             - name: console
               containerPort: 9001
           env:
-            - name: MINIO_ROOT_USER
+            - name: RUSTFS_ACCESS_KEY
               valueFrom:
                 secretKeyRef:
                   name: {{ include "landppt.minioSecretName" . }}
                   key: MINIO_ROOT_USER
-            - name: MINIO_ROOT_PASSWORD
+            - name: RUSTFS_SECRET_KEY
               valueFrom:
                 secretKeyRef:
                   name: {{ include "landppt.minioSecretName" . }}
                   key: MINIO_ROOT_PASSWORD
+            - name: RUSTFS_VOLUMES
+              value: /data
+            - name: RUSTFS_ADDRESS
+              value: 0.0.0.0:9000
+            - name: RUSTFS_CONSOLE_ENABLE
+              value: "true"
+            - name: RUSTFS_CONSOLE_ADDRESS
+              value: 0.0.0.0:9001
           livenessProbe:
             httpGet:
-              path: /minio/health/live
+              path: /health
               port: api
             initialDelaySeconds: 20
             periodSeconds: 10
             timeoutSeconds: 5
           readinessProbe:
             httpGet:
-              path: /minio/health/ready
+              path: /health
               port: api
             initialDelaySeconds: 10
             periodSeconds: 10
@@ -133,28 +152,5 @@ spec:
     spec:
       restartPolicy: OnFailure
       containers:
-        - name: minio-init
-          image: {{ .Values.minio.mcImage }}
-          env:
-            - name: MINIO_ROOT_USER
-              valueFrom:
-                secretKeyRef:
-                  name: {{ include "landppt.minioSecretName" . }}
-                  key: MINIO_ROOT_USER
-            - name: MINIO_ROOT_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: {{ include "landppt.minioSecretName" . }}
-                  key: MINIO_ROOT_PASSWORD
-            - name: S3_BUCKET
-              value: {{ .Values.storage.s3.bucket | quote }}
-          command:
-            - /bin/sh
-            - -c
-            - |
-              set -eu
-              until mc alias set local http://{{ include "landppt.fullname" . }}-minio:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"; do
-                echo "waiting for minio..."; sleep 2;
-              done
-              mc mb -p "local/$S3_BUCKET" || true
+        {{- include "landppt.ensureBucketContainer" (dict "ctx" $ "name" "minio-init") | nindent 8 }}
 {{- end }}

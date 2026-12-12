@@ -97,7 +97,7 @@ LandPPT folds outline writing, layout, imagery, speaker notes, and export into o
 5. **Deliver** — multi-format export, or a public share link (with narration and subtitles)
 
 **Local default:** SQLite + in-memory cache—one command to try, no PostgreSQL / Valkey required.  
-**Production recommended:** `docker compose` with Web + Worker + PostgreSQL + Valkey + MinIO + PPTX renderer.
+**Production recommended:** `docker compose` with Web + Worker + PostgreSQL + Valkey + RustFS + PPTX renderer.
 
 ---
 
@@ -188,7 +188,7 @@ Separate **minimum runnable** from **full feature set** so you are not surprised
 | Image-based PPTX | None | Higher visual fidelity; in-slide elements usually not editable |
 | Standard PPTX (legacy) | `APRYSE_LICENSE_KEY` (commercial) | Optional, off by default |
 | Narration video | `ffmpeg`; optional ComfyUI TTS | Optional |
-| Multi-user / background jobs | PostgreSQL + Valkey + MinIO + Worker | Prefer Compose |
+| Multi-user / background jobs | PostgreSQL + Valkey + RustFS + Worker | Prefer Compose |
 
 > **Production security**  
 > - Change `SECRET_KEY` and admin password; do not ship default `admin` / `admin123`  
@@ -289,7 +289,7 @@ docker logs -f landppt
 
 ### Option 4: Docker Compose (recommended for production)
 
-Bundled `docker-compose.yml` starts **landppt (Web) + worker + PostgreSQL + Valkey + MinIO + pptx-renderer** (`minio-init` creates the bucket). Prefer plain `python run.py` for a lightweight local trial.
+Bundled `docker-compose.yml` starts **landppt (Web) + worker + PostgreSQL + Valkey + RustFS + pptx-renderer** (`rustfs-init` creates the bucket). Prefer plain `python run.py` for a lightweight local trial.
 
 ```bash
 cp .env.example .env
@@ -300,7 +300,7 @@ docker compose logs -f landppt
 ```
 
 - App: `http://localhost:8000` (override with `LANDPPT_PORT`)  
-- MinIO console: `http://localhost:9001`  
+- RustFS console: `http://localhost:9001` (old `MINIO_ROOT_USER`/`MINIO_ROOT_PASSWORD` in `.env` still work)  
 - Production disables admin auto-bootstrap by default; set `LANDPPT_BOOTSTRAP_ADMIN_ENABLED=true` and admin credentials for first deploy  
 - Default image `bradleylzh/landppt:latest`; override with `LANDPPT_IMAGE`  
 - Override the PPTX renderer with `LANDPPT_PPTX_RENDERER_IMAGE`; see the [deployment guide](deploy/README.md) for matching image tags and Helm/Argo CD settings.
@@ -526,7 +526,7 @@ Use Share in the project editor, or `POST /api/projects/{project_id}/share/gener
 
 ### Q: Production vs development Compose?
 
-- **Production:** `docker compose up -d` (prebuilt images + Web/Worker/Postgres/Valkey/MinIO/PPTX renderer)
+- **Production:** `docker compose up -d` (prebuilt images + Web/Worker/Postgres/Valkey/RustFS/PPTX renderer)
 - **Development:** `docker compose -f docker-compose-dev.yaml up -d --build` (local build + hot reload)  
 
 ### Q: Narration providers?
