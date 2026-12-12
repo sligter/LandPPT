@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, App, Button, Card, Empty, Flex, Input, Pagination, Popover, Select, Space, Spin, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, Empty, Flex, Input, Pagination, Popover, Select, Space, Spin, Tag, Tooltip, Typography } from 'antd';
 import { AudioOutlined, DeleteOutlined, DownloadOutlined, FilePdfOutlined, FilePptOutlined, PlayCircleOutlined, ReloadOutlined, SearchOutlined, VideoCameraOutlined } from '@ant-design/icons';
 import { request, type ApiData } from '../api';
 import { fileSize } from './images';
 import { ArtifactMediaPreview } from './artifact-media-preview';
 import { modalFocus } from './modal-focus';
+import { MoreMenu } from './more-menu';
 
 const kinds = [{ value: '', label: '全部类型' }, { value: 'pdf', label: 'PDF' }, { value: 'pptx', label: 'PPTX' }, { value: 'audio', label: '讲解音频' }, { value: 'video', label: '讲解视频' }];
 const icons = { pdf: FilePdfOutlined, pptx: FilePptOutlined, audio: AudioOutlined, video: VideoCameraOutlined };
+const media = (file: ApiData) => file.preview_kind === 'audio' || file.preview_kind === 'video';
+const downloadURL = (file: ApiData) => `/api/artifacts/${encodeURIComponent(file.id)}/download`;
 
 export function ArtifactLibrary({ active, projectId: fixedProjectId }: { active: boolean; projectId?: string }) {
   const [files, setFiles] = useState<ApiData[]>([]), [total, setTotal] = useState(0), [page, setPage] = useState(1);
@@ -77,10 +80,14 @@ export function ArtifactLibrary({ active, projectId: fixedProjectId }: { active:
           {file.project ? <Typography.Link className="artifact-library-project" href={`/projects/${encodeURIComponent(file.project.id)}`} title={file.project.title}>项目：{file.project.title}</Typography.Link> : <Typography.Text type="secondary">未关联项目</Typography.Text>}
           {file.expires_at && <Typography.Text type="secondary">有效至 {new Date(file.expires_at * 1000).toLocaleString('zh-CN', { hour12: false })}</Typography.Text>}
         </div>
-        <Flex gap={8} className="artifact-library-file-actions">
-          {(file.preview_kind === 'audio' || file.preview_kind === 'video') && <Button aria-label={`预览 ${file.filename}`} icon={<PlayCircleOutlined aria-hidden />} onClick={event => { previewTrigger.current = event.currentTarget; setPreview(file); }}>预览</Button>}
-          <Button href={`/api/artifacts/${encodeURIComponent(file.id)}/download`} download aria-label={`下载 ${file.filename}`} icon={<DownloadOutlined aria-hidden />}>下载</Button>
-          <Button danger aria-label={`删除 ${file.filename}`} loading={deleting === file.id} disabled={!!deleting && deleting !== file.id} icon={<DeleteOutlined aria-hidden />} onClick={() => remove(file)}>删除</Button>
+        <Flex gap={4} align="center" className="artifact-library-file-actions">
+          {media(file)
+            ? <Tooltip title="预览"><Button type="text" aria-label={`预览 ${file.filename}`} icon={<PlayCircleOutlined aria-hidden />} onClick={event => { previewTrigger.current = event.currentTarget; setPreview(file); }} /></Tooltip>
+            : <Tooltip title="下载"><Button type="text" href={downloadURL(file)} download aria-label={`下载 ${file.filename}`} icon={<DownloadOutlined aria-hidden />} /></Tooltip>}
+          <MoreMenu label={`${file.filename} 更多操作`} type="text" loading={deleting === file.id} disabled={!!deleting} items={[
+            ...(media(file) ? [{ key: 'download', icon: <DownloadOutlined aria-hidden />, label: <a href={downloadURL(file)} download>下载</a> }, { type: 'divider' as const }] : []),
+            { key: 'delete', icon: <DeleteOutlined aria-hidden />, label: '删除', danger: true, onClick: () => remove(file) },
+          ]} />
         </Flex>
       </Flex></Card>;
     })}</section>

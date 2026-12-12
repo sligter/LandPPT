@@ -12,7 +12,7 @@ export default function Projects({ data }: { data: ApiData }) {
   const [search, setSearch] = useState<string>(data.searchQuery || '');
   const revision = useRef(0);
   const hasActiveProjects = projects.some(project => project.status === 'in_progress');
-  const { actions, organize, renameDialog } = useProjectActions((id, title) => {
+  const { actions, renameDialog } = useProjectActions((id, title) => {
     revision.current += 1;
     setListing(previous => ({ ...previous, projects: previous.projects.map(project => project.project_id === id ? { ...project, title } : project) }));
   });
@@ -92,7 +92,7 @@ export default function Projects({ data }: { data: ApiData }) {
     <div className="page-heading dashboard-header"><h1>项目列表</h1></div>
     <Tabs className="project-library-tabs" activeKey={data.favoriteFilter ? 'favorites' : 'all'} items={[{ key: 'all', label: '全部项目' }, { key: 'favorites', label: '我的收藏' }]} onChange={key => navigate(1, data.statusFilter || '', data.searchQuery || '', key === 'favorites')} />
     <div className="projects-toolbar"><Input.Search className="projects-search" role="searchbox" aria-label="搜索项目" placeholder="搜索标题、主题或项目 ID" value={search} onChange={event => setSearch(event.target.value)} allowClear={{ clearIcon: <CloseCircleFilled aria-label="清除搜索" /> }} enterButton={<Button aria-label="搜索" title="搜索" icon={<SearchOutlined aria-hidden />} />} onSearch={query => navigate(1, data.statusFilter || '', query)} /><div className="projects-status-filter"><label className="sr-only" htmlFor="statusFilter">状态筛选</label><Select id="statusFilter" value={data.statusFilter || ''} onChange={status => navigate(1, status)} options={[{ value: '', label: '全部状态' }, ...Object.entries(projectStates).map(([value, [label]]) => ({ value, label }))]} /></div><div className="projects-sort-filter"><label className="sr-only" htmlFor="projectSort">排序</label><Select id="projectSort" value={data.sortOrder || 'pinned'} onChange={sort => navigate(1, data.statusFilter || '', data.searchQuery || '', !!data.favoriteFilter, sort)} options={[{ value: 'pinned', label: '置顶优先' }, { value: 'updated', label: '最近更新' }]} /></div><span className="subtle">共 {total} 个项目</span></div>
-    <ProjectCollection projects={projects} actions={actions} organize={organize} empty={<Empty description={data.searchQuery ? '没有找到匹配的项目' : data.statusFilter ? '没有符合当前状态的项目' : data.favoriteFilter ? '还没有收藏的项目' : '暂无项目'}><Space><Button type="primary" href="/scenarios">创建项目</Button>{(data.statusFilter || data.searchQuery || data.favoriteFilter) && <Button href="/projects">查看全部</Button>}</Space></Empty>} />
+    <ProjectCollection projects={projects} actions={actions} empty={<Empty description={data.searchQuery ? '没有找到匹配的项目' : data.statusFilter ? '没有符合当前状态的项目' : data.favoriteFilter ? '还没有收藏的项目' : '暂无项目'}><Space><Button type="primary" href="/scenarios">创建项目</Button>{(data.statusFilter || data.searchQuery || data.favoriteFilter) && <Button href="/projects">查看全部</Button>}</Space></Empty>} />
     <div className="projects-pagination"><Pagination current={currentPage} pageSize={data.pageSize} total={total} showSizeChanger={false} showLessItems onChange={page => navigate(page)} /></div>
     {renameDialog}
   </div>;

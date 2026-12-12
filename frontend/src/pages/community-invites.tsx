@@ -4,6 +4,7 @@ import { CopyOutlined, DeleteOutlined } from '@ant-design/icons';
 import type { ApiData } from '../api';
 import { copyText, formatTime } from '../forms';
 import { AdminCollection, useAdminActions, useAdminList } from '../components/admin-data';
+import { MoreMenu } from '../components/more-menu';
 
 const defaults = { count: 5, channel: 'universal', credits_amount: 0, max_uses: 1 };
 const channels = [{ value: 'universal', label: '通用渠道' }, { value: 'mail', label: 'Mail' }, { value: 'github', label: 'GitHub' }, { value: 'linuxdo', label: 'LinuxDo' }];
@@ -21,10 +22,13 @@ export default function Invites() {
     const expired = row.expires_at && Number(row.expires_at) * 1000 < Date.now(); const exhausted = Number(row.used_count || 0) >= Number(row.max_uses);
     return <Tag color={!row.is_active ? 'default' : expired || exhausted ? 'warning' : 'success'}>{!row.is_active ? '停用' : expired ? '已过期' : exhausted ? '已用完' : '可用'}</Tag>;
   };
-  const controls = (row: ApiData) => <Space wrap size={0} className="admin-row-actions">
-    <Button type="text" icon={<CopyOutlined aria-hidden />} aria-label={`复制 ${row.code}`} onClick={() => copy(row.code)} />
-    <Button type="text" disabled={actions.pending} aria-label={`${row.is_active ? '停用' : '启用'} ${row.code}`} onClick={async () => { try { await actions.run(`/admin/api/invite-codes/${row.id}`, 'PATCH', { is_active: !row.is_active }); actions.message.success('邀请码状态已更新'); state.refresh(); } catch { /* Show the error and retain the row. */ } }}>{row.is_active ? '停用' : '启用'}</Button>
-    <Button type="text" danger icon={<DeleteOutlined aria-hidden />} disabled={actions.pending || Number(row.used_count) > 0} title={Number(row.used_count) > 0 ? '已使用的邀请码不能删除' : undefined} aria-label={`删除 ${row.code}`} onClick={() => actions.confirm('删除邀请码', `确定删除“${row.code}”吗？此操作无法撤销。`, async () => { await actions.run(`/admin/api/invite-codes/${row.id}`, 'DELETE'); actions.message.success('邀请码已删除'); state.refresh(); }, true)} />
+  const controls = (row: ApiData) => <Space size={0} className="admin-row-actions">
+    <Button type="text" icon={<CopyOutlined aria-hidden />} aria-label={`复制 ${row.code}`} title="复制" onClick={() => copy(row.code)} />
+    <MoreMenu label={`${row.code} 更多操作`} type="text" disabled={actions.pending} items={[
+      { key: 'state', label: row.is_active ? '停用' : '启用', onClick: async () => { try { await actions.run(`/admin/api/invite-codes/${row.id}`, 'PATCH', { is_active: !row.is_active }); actions.message.success('邀请码状态已更新'); state.refresh(); } catch { /* Show the error and retain the row. */ } } },
+      { type: 'divider' as const },
+      { key: 'delete', icon: <DeleteOutlined aria-hidden />, label: Number(row.used_count) > 0 ? '删除（已使用，不可删除）' : '删除', danger: true, disabled: Number(row.used_count) > 0, onClick: () => actions.confirm('删除邀请码', `确定删除“${row.code}”吗？此操作无法撤销。`, async () => { await actions.run(`/admin/api/invite-codes/${row.id}`, 'DELETE'); actions.message.success('邀请码已删除'); state.refresh(); }, true) },
+    ]} />
   </Space>;
   return <div className="settings-stack community-invites">
     {actions.error && <Alert type="error" title={actions.error} />}

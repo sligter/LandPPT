@@ -6,6 +6,7 @@ import { copyText, formatTime } from '../forms';
 import { modalFocus } from '../components/modal-focus';
 import { AdminPage } from '../components/admin';
 import { AdminCollection, useAdminActions, useAdminList } from '../components/admin-data';
+import { MoreMenu } from '../components/more-menu';
 
 const sortFields = [['created_at', '注册时间'], ['id', 'ID'], ['username', '用户名'], ['email', '邮箱'], ['is_active', '状态'], ['is_admin', '角色'], ['credits_balance', '积分余额'], ['projects_count', '项目数'], ['credits_consumed_total', '累计消耗'], ['last_active_at', '最近活跃']];
 
@@ -38,11 +39,14 @@ function Users({ data }: { data: ApiData }) {
     const title = user.is_active ? '停用用户' : '启用用户';
     actions.confirm(title, `确定${user.is_active ? '停用' : '启用'}“${user.username}”吗？`, async () => { await actions.run(`/admin/api/users/${user.id}`, user.is_active ? 'DELETE' : 'PUT', user.is_active ? undefined : { is_active: true }); actions.message.success(title + '成功'); state.refresh(); }, !!user.is_active);
   }
-  const controls = (user: ApiData) => <Space wrap size={0} className="admin-row-actions">
-    <Button type="text" aria-label={`编辑 ${user.username}`} icon={<EditOutlined aria-hidden />} disabled={actions.pending} onClick={() => edit(user)} />
-    {data.creditsEnabled && <Button type="text" aria-label={`调整积分 ${user.username}`} icon={<DollarOutlined aria-hidden />} disabled={actions.pending} onClick={() => { actions.clearError(); creditForm.resetFields(); setCreditUser(user); }} />}
-    <Button type="text" aria-label={`重置密码 ${user.username}`} icon={<KeyOutlined aria-hidden />} disabled={actions.pending} onClick={() => actions.confirm('重置用户密码', `确定重置“${user.username}”的密码吗？`, async () => { const result = await actions.run(`/admin/api/users/${user.id}/reset-password`, 'POST'); setSecret(result.temporary_password); }, true)} />
-    <Button type="text" danger={!!user.is_active} aria-label={`${user.is_active ? '停用' : '启用'} ${user.username}`} icon={user.is_active ? <StopOutlined aria-hidden /> : <CheckOutlined aria-hidden />} disabled={actions.pending || (user.is_active && user.id === data.adminId)} onClick={() => accountState(user)} />
+  const controls = (user: ApiData) => <Space size={0} className="admin-row-actions">
+    <Button type="text" aria-label={`编辑 ${user.username}`} title="编辑" icon={<EditOutlined aria-hidden />} disabled={actions.pending} onClick={() => edit(user)} />
+    <MoreMenu label={`${user.username} 更多操作`} type="text" disabled={actions.pending} items={[
+      ...(data.creditsEnabled ? [{ key: 'credits', icon: <DollarOutlined aria-hidden />, label: '调整积分', onClick: () => { actions.clearError(); creditForm.resetFields(); setCreditUser(user); } }] : []),
+      { key: 'password', icon: <KeyOutlined aria-hidden />, label: '重置密码', onClick: () => actions.confirm('重置用户密码', `确定重置“${user.username}”的密码吗？`, async () => { const result = await actions.run(`/admin/api/users/${user.id}/reset-password`, 'POST'); setSecret(result.temporary_password); }, true) },
+      { type: 'divider' as const },
+      { key: 'state', icon: user.is_active ? <StopOutlined aria-hidden /> : <CheckOutlined aria-hidden />, label: user.is_active ? '停用用户' : '启用用户', danger: !!user.is_active, disabled: !!(user.is_active && user.id === data.adminId), onClick: () => accountState(user) },
+    ]} />
   </Space>;
   const status = (user: ApiData) => <Space size={0}><Tag color={user.is_active ? 'success' : 'default'}>{user.is_active ? '活跃' : '已停用'}</Tag><Tag>{user.is_admin ? '管理员' : '用户'}</Tag></Space>;
   const metrics = detail?.metrics || {};

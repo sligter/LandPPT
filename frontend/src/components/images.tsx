@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { App, Button, Image, Space } from 'antd';
-import { CopyOutlined, DownloadOutlined } from '@ant-design/icons';
+import { App, Button, Image, Space, Tooltip } from 'antd';
+import { CopyOutlined, DeleteOutlined, DownloadOutlined } from '@ant-design/icons';
+import { MoreMenu } from './more-menu';
 import { copyText } from '../forms';
 import { errorText } from '../api';
 
@@ -50,4 +51,22 @@ export function ImageActions({ url, downloadURL, disabled = false }: { url: stri
 
 export function ImagePreview({ src, title }: { src: string; title: string }) {
   return <Image className="asset-preview-image" src={src} alt={title} preview={false} fallback="/static/images/placeholder.svg" />;
+}
+
+// Gallery cards: one visible download, secondary actions in the overflow menu.
+export function ImageCardActions({ name, url, downloadURL, disabled = false, onDelete }: { name: string; url: string; downloadURL?: string; disabled?: boolean; onDelete: () => void }) {
+  const { message } = App.useApp(); const [downloading, setDownloading] = useState(false);
+  return <Space size={4} className="image-actions">
+    <Tooltip title="下载"><Button type="text" size="small" aria-label={`下载 ${name}`} icon={<DownloadOutlined aria-hidden />} disabled={disabled} loading={downloading} onClick={async () => {
+      if (downloading) return; setDownloading(true);
+      try { await downloadImageFile(downloadURL || url); } catch (reason) { message.error((reason as Error).message); } finally { setDownloading(false); }
+    }} /></Tooltip>
+    <MoreMenu label={`${name} 更多操作`} type="text" size="small" disabled={disabled} items={[
+      { key: 'copy', icon: <CopyOutlined aria-hidden />, label: '复制链接', onClick: async () => {
+        try { await copyText(new URL(url, location.origin).href); message.success('图片链接已复制'); } catch (reason) { message.error((reason as Error).message); }
+      } },
+      { type: 'divider' },
+      { key: 'delete', icon: <DeleteOutlined aria-hidden />, label: '删除', danger: true, onClick: onDelete },
+    ]} />
+  </Space>;
 }

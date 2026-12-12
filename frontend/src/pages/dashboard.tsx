@@ -54,7 +54,7 @@ export default function Dashboard({ data }: { data: ApiData }) {
       message.warning('整理已保存，项目列表暂未刷新。请刷新页面查看完整排序。');
     }
   }
-  const { actions, organize, renameDialog } = useProjectActions((id, title) => setProjects(previous => previous.map(project => project.project_id === id ? { ...project, title } : project)), refreshProjects);
+  const { actions, renameDialog } = useProjectActions((id, title) => setProjects(previous => previous.map(project => project.project_id === id ? { ...project, title } : project)), refreshProjects);
   return <div id="dashboardRoot">
     <div className="page-heading dashboard-header"><h1 className="sr-only">首页</h1>
       <nav className="dashboard-summary" aria-label="项目概览">{summaries.map(([label, href], index) => <Button className="dashboard-stat" key={label} href={href} aria-label={`${label} ${Number(data.stats[index] || 0).toLocaleString()}`}><span className="stat-title">{label}</span><Typography.Text strong className="stat-number">{Number(data.stats[index] || 0).toLocaleString()}</Typography.Text></Button>)}</nav>
@@ -65,7 +65,7 @@ export default function Dashboard({ data }: { data: ApiData }) {
         <div className="section-heading recent-projects-header"><h2 id="recentProjectsTitle">{projects.some(project => project.is_pinned) ? '置顶与最近项目' : '最近项目'}</h2><Flex gap={4}><Button type="text" href="/projects?favorite=true">我的收藏</Button><Button type="text" className="dashboard-all-projects" href="/projects">所有项目<ArrowRightOutlined aria-hidden /></Button></Flex></div>
         <div className="dashboard-projects">{projects.length ? <ul ref={recentList}>{visibleProjects.map(project => <li className="dashboard-project-item" key={project.project_id}>
           <Card hoverable size="small" cover={<a className="project-cover-link" href={projectPath(project)} aria-label={`打开项目 ${project.title}`}><ProjectCover project={project} /></a>}>
-            <Card.Meta title={<ProjectLibraryTitle project={project} organize={organize} />} description={`更新于 ${project.updated}`} />
+            <Card.Meta title={<ProjectLibraryTitle project={project} />} description={`更新于 ${project.updated}`} />
             <Flex className="dashboard-project-footer" justify="space-between" align="center" gap={8}><ProjectStatus project={project} /><ConfigProvider componentSize={screens.md ? 'small' : undefined}>{actions(project)}</ConfigProvider></Flex>
           </Card>
         </li>)}</ul> : <Empty image={<FileTextOutlined aria-hidden />} description="还没有项目"><Button type="primary" href="/scenarios">创建第一份演示文稿</Button></Empty>}</div>

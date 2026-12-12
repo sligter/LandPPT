@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, Checkbox, Empty, Input, Modal, Pagination, Select, Space, Spin, Tabs, Tag } from 'antd';
-import { DeleteOutlined, PictureOutlined, ReloadOutlined, UploadOutlined } from '@ant-design/icons';
+import { PictureOutlined, ReloadOutlined, UploadOutlined } from '@ant-design/icons';
 import { request, type ApiData } from '../api';
 import { useAdminActions } from '../components/admin-data';
-import { ImageActions, downloadImageFile, fileSize, imageEndpoint, imageSources, sourceLabel } from '../components/images';
+import { ImageCardActions, downloadImageFile, fileSize, imageEndpoint, imageSources, sourceLabel } from '../components/images';
 import { modalFocus } from '../components/modal-focus';
 import ImageUpload from './image-upload';
 import ImageDetail from './image-detail';
@@ -88,7 +88,7 @@ function ImageGallery() {
       {batch && <Checkbox className="image-card-check" aria-label={`选择 ${image.title || image.filename}`} checked={selected.includes(image.image_id)} disabled={busy} onChange={event => toggle(image.image_id, event.target.checked)} />}
       <button className="image-card-preview" aria-label={`查看图片：${image.title || image.filename}`} onClick={() => setDetail(image.image_id)}><img src={imageEndpoint('thumbnail', image.image_id)} alt={image.title || image.filename} loading="lazy" onError={event => { event.currentTarget.onerror = null; event.currentTarget.src = '/static/images/placeholder.svg'; }} /></button>
       <div className="image-card-body"><h2 title={image.title || image.filename}>{image.title || image.filename}</h2><div className="image-card-meta"><Tag>{sourceLabel(image.source_type)}</Tag><span>{fileSize(image.file_size)}</span></div>
-        <div className="image-card-actions"><ImageActions url={imageEndpoint('view', image.image_id)} downloadURL={imageEndpoint('download', image.image_id)} disabled={busy} /><Button danger aria-label={`删除 ${image.title || image.filename}`} icon={<DeleteOutlined />} disabled={busy} onClick={() => deleteImages([image.image_id], true)} /></div>
+        <div className="image-card-actions"><ImageCardActions name={image.title || image.filename} url={imageEndpoint('view', image.image_id)} downloadURL={imageEndpoint('download', image.image_id)} disabled={busy} onDelete={() => deleteImages([image.image_id], true)} /></div>
       </div>
     </Card>)}</section>
     {!loading && !error && !images.length && <Card size="small"><Empty description={query || category ? '没有匹配的图片，试试其他筛选条件。' : '暂无图片，上传图片建立素材库。'}>{!query && !category && <Button type="primary" onClick={() => setUpload(true)}>上传图片</Button>}</Empty></Card>}

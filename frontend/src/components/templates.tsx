@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Dropdown, Modal, Select, Space, Spin, Typography, type MenuProps } from 'antd';
-import { LeftOutlined, MoreOutlined, RightOutlined } from '@ant-design/icons';
+import { Alert, Button, Modal, Select, Space, Spin, Typography, type MenuProps } from 'antd';
+import { LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { request, errorText, type ApiData } from '../api';
 import { modalFocus } from './modal-focus';
+import { MoreMenu } from './more-menu';
 
 export const templateAPI = '/api/global-master-templates';
 export const packageAPI = templateAPI + '/packages';
@@ -16,10 +17,7 @@ export function useTemplateModalFocus() {
 }
 
 export function TemplateMore({ name, items, disabled }: { name: string; items: MenuProps['items']; disabled?: boolean }) {
-  const trigger = useRef<HTMLButtonElement>(null);
-  return <Dropdown trigger={['click']} menu={{ items }} popupRender={menu => <div onKeyDownCapture={event => {
-    if (event.key === 'Escape') queueMicrotask(() => trigger.current?.focus());
-  }}>{menu}</div>}><Button ref={trigger} aria-label={name + '更多操作'} icon={<MoreOutlined aria-hidden />} disabled={disabled} /></Dropdown>;
+  return <MoreMenu label={name + '更多操作'} items={items} disabled={disabled} />;
 }
 
 // Keep the slide document at its original size; only scale its outer frame.
