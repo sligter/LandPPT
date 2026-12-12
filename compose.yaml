@@ -65,22 +65,16 @@
         "com.landppt.lifecycle": "production"
       }
     },
-    "landppt-minio": {
-      "image": "minio/minio:RELEASE.2025-04-22T22-12-26Z",
+    "landppt-rustfs": {
+      "image": "rustfs/rustfs:1.0.7",
       "restart": "unless-stopped",
       "cpus": 1.0,
       "mem_limit": "2g",
       "stop_grace_period": "30s",
-      "command": [
-        "server",
-        "/data",
-        "--console-address",
-        ":9001"
-      ],
       "volumes": [
         {
           "type": "bind",
-          "source": "/srv/landppt-compose/data/data-landppt-minio-0",
+          "source": "/srv/landppt-compose/data/data-landppt-rustfs-0",
           "target": "/data",
           "bind": {
             "create_host_path": false
@@ -88,23 +82,27 @@
         }
       ],
       "env_file": [
-        "/srv/landppt-compose/runtime/minio.doco.env"
+        "/srv/landppt-compose/runtime/rustfs.doco.env"
       ],
       "healthcheck": {
         "test": [
           "CMD",
           "curl",
           "-fsS",
-          "http://127.0.0.1:9000/minio/health/ready"
+          "http://127.0.0.1:9000/health"
         ],
         "interval": "10s",
         "timeout": "5s",
         "retries": 6,
-        "start_period": "15s"
+        "start_period": "20s"
       },
-      "pull_policy": "never",
       "labels": {
         "com.landppt.lifecycle": "production"
+      },
+      "environment": {
+        "RUSTFS_VOLUMES": "/data",
+        "RUSTFS_ADDRESS": "0.0.0.0:9000",
+        "RUSTFS_CONSOLE_ENABLE": "false"
       }
     },
     "landppt-valkey": {
@@ -162,7 +160,7 @@
         "landppt-postgresql": {
           "condition": "service_healthy"
         },
-        "landppt-minio": {
+        "landppt-rustfs": {
           "condition": "service_healthy"
         },
         "landppt-valkey": {
@@ -244,6 +242,9 @@
       "pull_policy": "missing",
       "labels": {
         "com.landppt.lifecycle": "production"
+      },
+      "environment": {
+        "S3_ENDPOINT_URL": "http://landppt-rustfs:9000"
       }
     },
     "landppt-web-2": {
@@ -260,7 +261,7 @@
         "landppt-postgresql": {
           "condition": "service_healthy"
         },
-        "landppt-minio": {
+        "landppt-rustfs": {
           "condition": "service_healthy"
         },
         "landppt-valkey": {
@@ -342,6 +343,9 @@
       "pull_policy": "missing",
       "labels": {
         "com.landppt.lifecycle": "production"
+      },
+      "environment": {
+        "S3_ENDPOINT_URL": "http://landppt-rustfs:9000"
       }
     },
     "landppt-worker": {
@@ -358,7 +362,7 @@
         "landppt-postgresql": {
           "condition": "service_healthy"
         },
-        "landppt-minio": {
+        "landppt-rustfs": {
           "condition": "service_healthy"
         },
         "landppt-valkey": {
@@ -416,6 +420,9 @@
         "timeout": "5s",
         "start_period": "15s",
         "retries": 3
+      },
+      "environment": {
+        "S3_ENDPOINT_URL": "http://landppt-rustfs:9000"
       }
     },
     "landppt-pptx-renderer": {
