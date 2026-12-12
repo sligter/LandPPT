@@ -5,7 +5,7 @@ import time
 from urllib.parse import quote
 
 from fastapi import HTTPException
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import case, delete, func, or_, select
 
 from ..database.models import Artifact, Project
 from .artifact_preview_service import preview_format
@@ -41,6 +41,13 @@ class ArtifactLibraryService:
         if artifact is None:
             raise HTTPException(404, "文件不存在或无权访问")
         return artifact
+
+    async def delete_file(self, user_id, artifact_id, storage):
+        """Remove a listed file: storage object first, so a failure keeps the row retryable."""
+        artifact = await self.preview_artifact(user_id, artifact_id)
+        await storage.delete(artifact.storage_key)
+        await self.session.execute(delete(Artifact).where(Artifact.id == artifact.id))
+        await self.session.commit()
 
     async def list_files(
         self,

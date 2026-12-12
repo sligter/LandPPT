@@ -346,3 +346,38 @@ def test_file_scope_help_is_available_without_fetching_or_writing(ui_page):
     page.get_by_role("button", name="文件范围", exact=True).click()
     assert len(state["reads"]) == before
     assert not state["images"]["writes"] and not state["errors"]
+
+
+def test_delete_asks_first_then_removes_the_file(ui_page):
+    page, load = ui_page
+    state = library_setup(page, load)
+    deletes = []
+
+    def remove(route):
+        if route.request.method != "DELETE":
+            route.fallback()
+            return
+        identifier = urlsplit(route.request.url).path.rsplit("/", 1)[-1]
+        deletes.append(identifier)
+        state["files"][:] = [item for item in state["files"] if item["id"] != identifier]
+        route.fulfill(json={"success": True})
+
+    page.route("**/api/artifact-library/*", remove)
+    region = files_tab(page)
+    target = "交付文件-60.pdf"
+    expect(region.get_by_text(target, exact=True)).to_be_visible()
+
+    region.get_by_role("button", name=f"删除 {target}", exact=True).click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.locator(".ant-modal-confirm-title")).to_have_text("删除这个导出文件？")
+    expect(dialog.get_by_role("button", name="取消", exact=True)).to_be_focused()
+    dialog.get_by_role("button", name="取消", exact=True).click()
+    expect(dialog).to_have_count(0)
+    assert not deletes
+
+    region.get_by_role("button", name=f"删除 {target}", exact=True).click()
+    page.get_by_role("dialog").get_by_role("button", name="删除", exact=True).click()
+    expect(page.get_by_text("已删除导出文件")).to_be_visible()
+    expect(region.get_by_text(target, exact=True)).to_have_count(0)
+    expect(page.get_by_text("共 60 个文件", exact=True)).to_be_visible()
+    assert deletes == ["file-60"] and not state["downloads"] and not state["errors"]

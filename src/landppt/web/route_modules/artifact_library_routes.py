@@ -39,6 +39,20 @@ async def artifact_library(
     return {"success": True, **result}
 
 
+@router.delete("/api/artifact-library/{artifact_id}")
+async def delete_file(
+    artifact_id: str,
+    response: Response,
+    user: User = Depends(get_current_user_required),
+):
+    response.headers["Cache-Control"] = "no-store"
+    async with AsyncSessionLocal() as session:
+        await ArtifactLibraryService(session).delete_file(
+            user.id, artifact_id, get_artifact_storage()
+        )
+    return {"success": True}
+
+
 @router.api_route(
     "/api/artifact-library/{artifact_id}/preview", methods=["GET", "HEAD"]
 )

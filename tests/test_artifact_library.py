@@ -274,3 +274,58 @@ async def test_invalid_requests_are_rejected(library, params):
     assert (
         await library.client.get("/api/artifact-library", params=params)
     ).status_code == 422
+
+
+class RecordingStorage:
+    def __init__(self, fail=False):
+        self.deleted, self.fail = [], fail
+
+    async def delete(self, key):
+        if self.fail:
+            raise RuntimeError("storage offline")
+        self.deleted.append(key)
+
+
+async def artifact_exists(library, identifier):
+    async with library.factory() as session:
+        return await session.get(Artifact, identifier) is not None
+
+
+@pytest.mark.asyncio
+async def test_delete_removes_owned_file_from_storage_and_listing(library, monkeypatch):
+    storage = RecordingStorage()
+    monkeypatch.setattr(routes, "get_artifact_storage", lambda: storage)
+
+    response = await library.client.delete("/api/artifact-library/video")
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert storage.deleted == ["PRIVATE_STORAGE"]
+    assert not await artifact_exists(library, "video")
+    assert "video" not in [file["id"] for file in (await read(library, category="video"))["files"]]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "identifier", ["other-owner", "mismatched-project", "expired", "internal", "missing"]
+)
+async def test_delete_hides_files_outside_the_catalogue(library, monkeypatch, identifier):
+    storage = RecordingStorage()
+    monkeypatch.setattr(routes, "get_artifact_storage", lambda: storage)
+
+    response = await library.client.delete(f"/api/artifact-library/{identifier}")
+
+    assert response.status_code == 404
+    assert storage.deleted == []
+    if identifier != "missing":
+        assert await artifact_exists(library, identifier)
+
+
+@pytest.mark.asyncio
+async def test_delete_keeps_row_when_storage_fails(library, monkeypatch):
+    monkeypatch.setattr(routes, "get_artifact_storage", lambda: RecordingStorage(fail=True))
+
+    with pytest.raises(RuntimeError):
+        await library.client.delete("/api/artifact-library/pptx")
+
+    assert await artifact_exists(library, "pptx")

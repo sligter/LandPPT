@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Card, Empty, Flex, Input, Pagination, Popover, Select, Space, Spin, Tag, Typography } from 'antd';
-import { AudioOutlined, DownloadOutlined, FilePdfOutlined, FilePptOutlined, PlayCircleOutlined, ReloadOutlined, SearchOutlined, VideoCameraOutlined } from '@ant-design/icons';
+import { Alert, App, Button, Card, Empty, Flex, Input, Pagination, Popover, Select, Space, Spin, Tag, Typography } from 'antd';
+import { AudioOutlined, DeleteOutlined, DownloadOutlined, FilePdfOutlined, FilePptOutlined, PlayCircleOutlined, ReloadOutlined, SearchOutlined, VideoCameraOutlined } from '@ant-design/icons';
 import { request, type ApiData } from '../api';
 import { fileSize } from './images';
 import { ArtifactMediaPreview } from './artifact-media-preview';
+import { modalFocus } from './modal-focus';
 
 const kinds = [{ value: '', label: '全部类型' }, { value: 'pdf', label: 'PDF' }, { value: 'pptx', label: 'PPTX' }, { value: 'audio', label: '讲解音频' }, { value: 'video', label: '讲解视频' }];
 const icons = { pdf: FilePdfOutlined, pptx: FilePptOutlined, audio: AudioOutlined, video: VideoCameraOutlined };
@@ -15,6 +16,8 @@ export function ArtifactLibrary({ active, projectId: fixedProjectId }: { active:
   const [loading, setLoading] = useState(false), [error, setError] = useState(''), [reload, setReload] = useState(0);
   const [preview, setPreview] = useState<ApiData | null>(null);
   const previewTrigger = useRef<HTMLElement | null>(null);
+  const { message, modal } = App.useApp();
+  const [deleting, setDeleting] = useState('');
   useEffect(() => { if (!active) setPreview(null); }, [active]);
   useEffect(() => { if (active) { const id = fixedProjectId ?? (new URLSearchParams(location.search).get('project') || ''); if (id !== projectId) { setProjectId(id); setProject(null); setPage(1); } } }, [active, fixedProjectId]);
   useEffect(() => { const timer = setTimeout(() => setQuery(search), 200); return () => clearTimeout(timer); }, [search]);
@@ -35,6 +38,22 @@ export function ArtifactLibrary({ active, projectId: fixedProjectId }: { active:
   function clearProject() {
     setProjectId(''); setProject(null); setPage(1);
     const url = new URL(location.href); url.searchParams.delete('project'); history.replaceState(history.state, '', url);
+  }
+  function remove(file: ApiData) {
+    if (deleting) return;
+    modal.confirm({
+      title: '删除这个导出文件？', okText: '删除', cancelText: '取消', okButtonProps: { danger: true }, autoFocusButton: 'cancel', modalRender: modalFocus,
+      content: <Typography.Paragraph style={{ margin: 0 }}><Typography.Text strong>{file.filename}</Typography.Text> 将从存储中永久删除，无法恢复。项目本身不受影响。</Typography.Paragraph>,
+      onOk: async () => {
+        setDeleting(file.id);
+        try {
+          await request(`/api/artifact-library/${encodeURIComponent(file.id)}`, 'DELETE');
+          if (preview?.id === file.id) setPreview(null);
+          message.success('已删除导出文件'); setReload(value => value + 1);
+        } catch (reason) { message.error((reason as Error).message); throw reason; }
+        finally { setDeleting(''); }
+      },
+    });
   }
   const clear = () => { setSearch(''); setQuery(''); setCategory(''); setSort('newest'); setPage(1); };
   return <div className="artifact-library settings-stack">
@@ -61,6 +80,7 @@ export function ArtifactLibrary({ active, projectId: fixedProjectId }: { active:
         <Flex gap={8} className="artifact-library-file-actions">
           {(file.preview_kind === 'audio' || file.preview_kind === 'video') && <Button aria-label={`预览 ${file.filename}`} icon={<PlayCircleOutlined aria-hidden />} onClick={event => { previewTrigger.current = event.currentTarget; setPreview(file); }}>预览</Button>}
           <Button href={`/api/artifacts/${encodeURIComponent(file.id)}/download`} download aria-label={`下载 ${file.filename}`} icon={<DownloadOutlined aria-hidden />}>下载</Button>
+          <Button danger aria-label={`删除 ${file.filename}`} loading={deleting === file.id} disabled={!!deleting && deleting !== file.id} icon={<DeleteOutlined aria-hidden />} onClick={() => remove(file)}>删除</Button>
         </Flex>
       </Flex></Card>;
     })}</section>
