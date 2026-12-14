@@ -133,7 +133,9 @@ LandPPT 将「写大纲 → 做版式 → 配图 → 写讲稿 → 导出」整�
 
 ### 在线编辑与 AI 助手
 
-![幻灯片编辑工作区与 AI 创作助手](assets/screenshots/editor.png)
+![幻灯片编辑工作区与 AI 助手：古罗马主题](assets/screenshots/editor.png)
+
+![幻灯片编辑工作区与 AI 助手：夹克主题](assets/screenshots/editor-2.png)
 
 <details>
 <summary><b>更多功能示例（讲稿 / 导出）</b></summary>

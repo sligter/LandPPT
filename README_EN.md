@@ -133,7 +133,9 @@ See [Quick mode & template packages](#5-quick-mode--template-packages) below and
 
 ### Slide editor & AI assistant
 
-![Slide editing workspace and AI creation assistant](assets/screenshots/editor.png)
+![Slide editing workspace and AI assistant: Ancient Rome deck](assets/screenshots/editor.png)
+
+![Slide editing workspace and AI assistant: jacket history deck](assets/screenshots/editor-2.png)
 
 <details>
 <summary><b>More feature examples (speech)</b></summary>
