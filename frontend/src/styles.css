@@ -642,6 +642,8 @@ h2 { margin: 0; font-size: 16px; font-weight: 600; }
 .image-card-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
 .image-card-actions .ant-btn { padding-inline: 6px; }
 .image-card-actions .ant-space { gap: 4px !important; }
+/* Compact item actions still keep the 32px desktop target; mobile uses the 44px rule. */
+@media (min-width: 601px) { .project-actions .ant-btn, .image-card-actions .ant-btn { min-width: 32px; min-height: 32px; } }
 .image-loading { display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--lp-secondary); }
 .image-detail-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
 .image-detail-grid > div { min-width: 0; }

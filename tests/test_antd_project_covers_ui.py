@@ -4,6 +4,7 @@ import pytest
 from playwright.sync_api import expect
 
 from test_app_ui import browser, detail_project, ui_page  # noqa: F401
+from ui_menus import first_more
 
 COVER = "/api/projects/ui-detail/cover?v=" + "a" * 64
 SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#17263e"/><text x="40" y="160" fill="white" font-size="40">Saved first slide</text></svg>'
@@ -45,9 +46,7 @@ def test_saved_cover_keeps_ratio_links_actions_and_responsive_bounds(
     assert abs(bounds["width"] / bounds["height"] - 16 / 9) < 0.02
     assert link.get_attribute("href") == "/projects/ui-detail"
     assert link.get_attribute("aria-label") == "打开项目 " + project["title"]
-    expect(
-        page.get_by_role("button", name="重命名", exact=True).filter(visible=True)
-    ).to_be_visible()
+    expect(first_more(page)).to_be_visible()
     assert len(requests) == 1 and not errors and not writes
     assert page.locator("iframe").count() == 0
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
@@ -75,9 +74,7 @@ def test_cover_failure_keeps_title_and_card_actions_without_error_dialog(
     expect(link.locator(".project-title-cover strong")).to_have_text(project["title"])
     assert page.get_by_role("dialog").count() == 0
     assert page.locator(".ant-message-notice").count() == 0
-    expect(
-        page.get_by_role("button", name="重命名", exact=True).filter(visible=True)
-    ).to_be_enabled()
+    expect(first_more(page)).to_be_enabled()
 
 
 def test_loading_does_not_replace_title_until_image_arrives_or_shift_card(

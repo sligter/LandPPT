@@ -7,6 +7,7 @@ from playwright.sync_api import expect
 
 from test_app_ui import browser, ui_page  # noqa: F401
 from test_antd_admin_management_ui import select
+from ui_menus import choose, menu_item
 
 
 SYSTEM = dict(
@@ -515,8 +516,9 @@ def test_invite_create_failure_preserves_fields_and_success_resets(ui_page):
 def test_invite_toggle_uses_patch_and_used_delete_is_blocked(ui_page):
     page, load = ui_page
     reads, writes = community(page, load, "invites")
-    assert page.get_by_role("button", name="删除 INVITE-USED", exact=True).is_disabled()
-    page.get_by_role("button", name="停用 INVITE-UNUSED", exact=True).click()
+    expect(menu_item(page, "INVITE-USED", "删除（已使用，不可删除）")).to_be_disabled()
+    page.keyboard.press("Escape")
+    choose(page, "INVITE-UNUSED", "停用")
     page.get_by_text("邀请码状态已更新", exact=True).wait_for()
     assert writes == [("PATCH", "/admin/api/invite-codes/1", {"is_active": False})]
 
@@ -524,7 +526,7 @@ def test_invite_toggle_uses_patch_and_used_delete_is_blocked(ui_page):
 @pytest.mark.parametrize(
     "tab,button,title,endpoint",
     [
-        ("invites", "删除 INVITE-UNUSED", "删除邀请码", "/admin/api/invite-codes/1"),
+        ("invites", ("INVITE-UNUSED", "删除"), "删除邀请码", "/admin/api/invite-codes/1"),
         ("sponsors", "删除 示例赞助者", "删除赞助信息", "/admin/api/sponsors/1"),
     ],
 )
@@ -543,8 +545,10 @@ def test_delete_confirmation_failure_keeps_dialog_for_retry(
         )
 
     page.route("**" + endpoint, remove)
-    trigger = page.get_by_role("button", name=button, exact=True)
-    trigger.click()
+    if isinstance(button, tuple):
+        choose(page, *button)
+    else:
+        page.get_by_role("button", name=button, exact=True).click()
     dialog = page.get_by_role("dialog", name=title, exact=True)
     dialog.get_by_role("button", name="确认", exact=True).click()
     page.get_by_text("删除暂时失败", exact=True).first.wait_for()

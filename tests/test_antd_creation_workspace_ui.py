@@ -6,6 +6,7 @@ from playwright.sync_api import expect
 from test_app_ui import browser, ui_page  # noqa: F401
 from test_antd_creation_research_ui import api, select
 from test_antd_navigation_ui import navigation_app, open_navigation
+from ui_menus import first_more
 
 
 def workspace(page, path="/dashboard"):
@@ -217,9 +218,7 @@ def test_title_covers_and_list_view_keep_actions_and_never_request_images(
     expect(page.locator(".project-cover-link:visible")).to_have_count(1)
     page.get_by_role("button", name="列表", exact=True).click()
     expect(page.locator(".project-cover-link:visible")).to_have_count(0)
-    expect(
-        page.get_by_role("button", name="重命名", exact=True).filter(visible=True)
-    ).to_be_visible()
+    expect(first_more(page)).to_be_visible()
     page.get_by_role("button", name="封面", exact=True).click()
     expect(page.locator(".project-cover-link:visible")).to_have_count(1)
     assert not any(

@@ -1,11 +1,13 @@
 """Favorites/pins retain server query state and use bounded native Ant controls."""
 
+import re
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from playwright.sync_api import expect
 
 from test_app_ui import browser, detail_project, ui_page  # noqa: F401
+from ui_menus import more_trigger
 
 
 @pytest.mark.parametrize("template", ["projects_list", "project_dashboard"])
@@ -61,7 +63,7 @@ def test_library_menu_failure_retry_and_authoritative_reload(
             pending.append(route)
 
     page.route("**/api/projects/*/library-preferences", write)
-    trigger = title.get_by_role("button", name="整理项目", exact=True)
+    trigger = more_trigger(page, project["title"]).filter(visible=True)
     trigger.click()
     page.get_by_role("menuitem", name="取消置顶", exact=True).click()
     expect(page.get_by_text("整理失败，请重试", exact=True)).to_be_visible()
@@ -69,7 +71,9 @@ def test_library_menu_failure_retry_and_authoritative_reload(
     expect(trigger).to_be_enabled()
     trigger.click()
     page.get_by_role("menuitem", name="取消置顶", exact=True).click()
-    expect(trigger).to_be_disabled()
+    trigger.click()
+    expect(page.get_by_role("menuitem", name="取消置顶", exact=True)).to_be_disabled()
+    page.keyboard.press("Escape")
     assert len(pending) == 1 and writes == [{"is_pinned": False}] * 2
     if template == "project_dashboard":
         pending[0].fulfill(
@@ -148,10 +152,10 @@ def test_empty_favorites_keep_controls_and_table_mode_exposes_organization(ui_pa
     load("pages/project/projects_list.html")
     page.get_by_role("button", name="列表", exact=True).click()
     page.locator(".desktop-projects").get_by_role(
-        "button", name="整理项目", exact=True
-    ).click()
-    expect(page.get_by_role("menuitem", name="收藏项目", exact=True)).to_be_visible()
-    expect(page.get_by_role("menuitem", name="置顶项目", exact=True)).to_be_visible()
+        "button", name=re.compile(" 更多操作$")
+    ).first.click()
+    expect(page.get_by_role("menuitem", name="收藏", exact=True)).to_be_visible()
+    expect(page.get_by_role("menuitem", name="置顶", exact=True)).to_be_visible()
 
 
 def test_dashboard_refresh_failure_keeps_confirmed_flags_and_creation_draft(ui_page):
@@ -171,8 +175,10 @@ def test_dashboard_refresh_failure_keeps_confirmed_flags_and_creation_draft(ui_p
     page.route(
         "**/dashboard", lambda route: route.fulfill(status=503, body="unavailable")
     )
-    page.get_by_role("button", name="整理项目", exact=True).click()
-    page.get_by_role("menuitem", name="收藏项目", exact=True).click()
+    page.get_by_role("button", name=re.compile(" 更多操作$")).filter(
+        visible=True
+    ).first.click()
+    page.get_by_role("menuitem", name="收藏", exact=True).click()
     expect(
         page.get_by_text(
             "整理已保存，项目列表暂未刷新。请刷新页面查看完整排序。", exact=True

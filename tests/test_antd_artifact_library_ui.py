@@ -11,6 +11,7 @@ from playwright.sync_api import expect
 from test_app_ui import browser, detail_project, ui_page  # noqa: F401
 from test_antd_admin_management_ui import select
 from test_antd_images_ui import image_api
+from ui_menus import choose
 
 SIZES = [(1440, 900), (1024, 768), (390, 844), (320, 568), (844, 390)]
 
@@ -367,7 +368,7 @@ def test_delete_asks_first_then_removes_the_file(ui_page):
     target = "交付文件-60.pdf"
     expect(region.get_by_text(target, exact=True)).to_be_visible()
 
-    region.get_by_role("button", name=f"删除 {target}", exact=True).click()
+    choose(region, target, "删除")
     dialog = page.get_by_role("dialog")
     expect(dialog.locator(".ant-modal-confirm-title")).to_have_text("删除这个导出文件？")
     expect(dialog.get_by_role("button", name="取消", exact=True)).to_be_focused()
@@ -375,7 +376,7 @@ def test_delete_asks_first_then_removes_the_file(ui_page):
     expect(dialog).to_have_count(0)
     assert not deletes
 
-    region.get_by_role("button", name=f"删除 {target}", exact=True).click()
+    choose(region, target, "删除")
     page.get_by_role("dialog").get_by_role("button", name="删除", exact=True).click()
     expect(page.get_by_text("已删除导出文件")).to_be_visible()
     expect(region.get_by_text(target, exact=True)).to_have_count(0)

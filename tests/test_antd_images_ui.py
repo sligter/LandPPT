@@ -8,6 +8,7 @@ import pytest
 
 from test_app_ui import browser, ui_page  # noqa: F401
 from test_antd_admin_management_ui import select
+from ui_menus import choose
 
 SIZES = [(1440, 900), (1024, 768), (390, 844), (320, 568), (844, 390)]
 SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400"><rect width="640" height="400" fill="#e8e8eb"/><path d="M0 400L240 100L420 320L520 180L640 400" fill="#555"/></svg>'
@@ -372,7 +373,7 @@ def test_download_uses_attachment_filename_and_zip_payload(ui_page):
     state = gallery(page, load)
     with page.expect_download() as downloaded:
         page.locator(".image-card").first.get_by_role(
-            "button", name="下载", exact=True
+            "button", name=f"下载 {IMAGES[0]['title']}", exact=True
         ).click()
     assert downloaded.value.suggested_filename == "素材.png"
     page.get_by_role("button", name="批量选择", exact=True).click()
@@ -618,7 +619,7 @@ def test_delete_failure_keeps_confirmation_and_retry_payload(ui_page):
         )
 
     page.route("**/api/image/delete/image-0", remove)
-    page.get_by_role("button", name="删除 结构化网络示意", exact=True).click()
+    choose(page, "结构化网络示意", "删除")
     dialog = page.get_by_role("dialog", name="删除图片", exact=True)
     dialog.get_by_role("button", name="确认", exact=True).click()
     page.get_by_text("删除暂时不可用", exact=True).wait_for()

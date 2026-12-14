@@ -7,6 +7,7 @@ from datetime import datetime
 import pytest
 
 from test_app_ui import browser, detail_project, ui_page  # noqa: F401
+from ui_menus import choose_first, first_more
 
 
 @pytest.mark.parametrize(
@@ -106,7 +107,7 @@ def test_dashboard_overview_and_tasks_are_usable_without_overflow(
             .get_attribute("href")
             == "/projects/ui-detail"
         )
-        assert page.get_by_role("button", name="重命名", exact=True).is_visible()
+        assert first_more(page).is_visible()
     if scene == "tasks":
         data = json.loads(page.locator("#antdData").text_content())
         assert data["todos"][0]["stage"] == "等待开始"
@@ -336,7 +337,7 @@ def test_project_rename_failure_retains_text_and_retry_updates_row(ui_page, temp
 
     page.route("**/api/projects/*/rename", respond)
     load(f"pages/project/{template}.html")
-    page.get_by_role("button", name="重命名", exact=True).first.click()
+    choose_first(page, "重命名")
     dialog = page.get_by_role("dialog", name="重命名项目")
     field = dialog.get_by_role("textbox", name="项目名称")
     field.fill("  <新的项目名称>  ")

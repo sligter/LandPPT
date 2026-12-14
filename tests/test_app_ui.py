@@ -15,6 +15,7 @@ from urllib.parse import unquote, urlsplit
 
 import pytest
 from jinja2 import Environment, FileSystemLoader
+from ui_menus import choose, choose_first, first_more, more_trigger
 
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "src/landppt/web/static"
@@ -448,8 +449,8 @@ def test_project_dialog_traps_focus_and_restores_trigger(ui_page, template):
 
     page, load = ui_page
     load(f"pages/project/{template}.html")
-    trigger = page.get_by_role("button", name="重命名").first
-    trigger.click()
+    trigger = first_more(page)
+    choose_first(page, "重命名")
     dialog = page.get_by_role("dialog", name="重命名项目")
     dialog.wait_for()
     field = dialog.get_by_role("textbox", name="项目名称")
@@ -490,7 +491,7 @@ def test_config_tabs_support_keyboard_selection(ui_page):
 def test_shared_confirm_can_open_above_project_dialog(ui_page):
     page, load = ui_page
     load("pages/project/projects_list.html")
-    page.get_by_role("button", name="重命名").first.click()
+    choose_first(page, "重命名")
     page.wait_for_timeout(70)
     page.evaluate("() => { window.confirmResult = Notify.confirm('示例确认'); }")
     page.locator(".ln-dialog-overlay").wait_for()
@@ -673,7 +674,7 @@ def test_primary_controls_share_scale_across_app_shells(
     page.set_viewport_size({"width": width, "height": 844})
     load(template, path=path)
     if path == "/projects":
-        page.get_by_role("button", name="重命名").first.click()
+        choose_first(page, "重命名")
     elif path == "/ai-config":
         page.locator("#field-openai_api_key").wait_for()
     elif path == "/admin/users":
@@ -1213,11 +1214,10 @@ def test_gallery_long_titles_and_card_actions_fit_their_cards(gallery_page, widt
             assert bounds["x"] >= box["x"]
             assert bounds["x"] + bounds["width"] <= box["x"] + box["width"]
             assert bounds["height"] >= (44 if width <= 600 else 32)
-        assert card.get_by_role("button", name="复制链接").is_visible()
-        assert card.get_by_role("button", name="下载", exact=True).is_visible()
         assert card.get_by_role(
-            "button", name="删除 " + images[0]["title"], exact=True
+            "button", name="下载 " + images[0]["title"], exact=True
         ).is_visible()
+        assert more_trigger(card, images[0]["title"]).is_visible()
 
 
 @pytest.mark.parametrize("width", [1440, 320])
@@ -1265,9 +1265,7 @@ def test_gallery_delete_still_requires_confirmation_and_cancel_does_not_write(
     gallery_page,
 ):
     page, images, requests = gallery_page
-    page.get_by_role(
-        "button", name="删除 " + images[0]["title"], exact=True
-    ).first.click()
+    choose(page.locator(".image-card").first, images[0]["title"], "删除")
     dialog = page.get_by_role("dialog", name="删除图片", exact=True)
     dialog.wait_for(state="visible")
     dialog.get_by_role("button", name="取消").click()
