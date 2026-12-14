@@ -2,8 +2,8 @@ apiVersion: v2
 name: landppt
 description: AI-powered PPT generation platform
 type: application
-version: 0.1.5
-appVersion: "0.5.1"
+version: 0.1.6
+appVersion: "0.6.0"
 keywords:
   - landppt
   - ppt
