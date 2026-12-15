@@ -5,6 +5,7 @@ Main FastAPI application entry point
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from .web.static_assets import build_static_app
 from fastapi.responses import HTMLResponse, FileResponse, PlainTextResponse
 import uvicorn
 import asyncio
@@ -158,7 +159,7 @@ app.include_router(database_router, tags=["Database Management"])
 
 # Mount static files
 static_dir = os.path.join(os.path.dirname(__file__), "web", "static")
-app.mount("/static", StaticFiles(directory=static_dir), name="static")
+app.mount("/static", build_static_app(static_dir), name="static")
 
 # Redirect /assets/ font requests to fontsource CDN
 # AI-generated slide HTML may reference fonts like /assets/inter-latin-400-normal-C38fXH4l.woff2
