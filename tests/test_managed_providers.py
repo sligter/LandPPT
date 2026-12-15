@@ -452,6 +452,9 @@ async def test_clearing_config_is_scoped_to_current_user(environment):
         "http://127.0.0.1/v1",
         "http://169.254.169.254/v1",
         "http://[::1]/v1",
+        "http://0.0.0.0/v1",
+        "http://[fe80::1]/v1",
+        "http://ollama.localhost/v1",
         "https://relay.example.com/#frag",
         "https://relay.example.com\\evil",
     ],
@@ -459,6 +462,21 @@ async def test_clearing_config_is_scoped_to_current_user(environment):
 def test_unsafe_api_urls_are_rejected(url):
     with pytest.raises(ValueError):
         ProviderInput(name="Unsafe", base_url=url)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://192.168.31.81:3425/v1",
+        "http://10.0.0.5/v1",
+        "http://172.16.1.2:8080/v1",
+        "http://100.101.102.103/v1",
+        "http://[fd00::1]:11434/v1",
+        "http://nas.local:3000/v1",
+    ],
+)
+def test_lan_api_urls_are_allowed(url):
+    assert ProviderInput(name="LAN", base_url=url).base_url == url
 
 
 def test_new_tables_compile_for_postgresql():

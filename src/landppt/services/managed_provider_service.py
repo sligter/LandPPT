@@ -17,6 +17,13 @@ from ..database.models import ManagedAIProvider, UserAIProviderConfig
 
 PREFIX = "custom:"
 
+# Admin-configured providers may live on the LAN (RFC 1918, CGNAT/Tailscale,
+# IPv6 ULA). Loopback, link-local (cloud metadata) and reserved stay blocked.
+LAN_NETWORKS = tuple(
+    ipaddress.ip_network(cidr)
+    for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7")
+)
+
 
 class ManagedProviderError(ValueError):
     """A selected managed service must never fall back to another provider."""
@@ -46,17 +53,21 @@ def validate_url(value: str, *, api: bool = False) -> str:
             if url.query or url.fragment:
                 raise ValueError()
             host = url.hostname.lower().rstrip(".")
-            if host == "localhost" or host.endswith((".localhost", ".local")):
+            if host == "localhost" or host.endswith(".localhost"):
                 raise ValueError()
             try:
                 address = ipaddress.ip_address(host)
             except ValueError:
                 address = None
-            if address is not None and not address.is_global:
+            if address is not None and not (
+                address.is_global
+                or any(address in network for network in LAN_NETWORKS)
+            ):
                 raise ValueError()
     except ValueError:
         raise ValueError(
-            "请填写有效的 HTTP/HTTPS 地址；API 地址须为公共服务地址且不含凭据、查询参数或片段"
+            "请填写有效的 HTTP/HTTPS 地址；API 地址须为公网或局域网地址"
+            "（不支持本机回环与链路本地地址），且不含凭据、查询参数或片段"
         ) from None
     if api:
         return urlunsplit(
