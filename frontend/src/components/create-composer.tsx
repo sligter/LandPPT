@@ -17,6 +17,9 @@ const choices = (pairs: string[][]) => pairs.map(([value, label]) => ({ value, l
 const speechStages = ['speech_script', 'narration_audio', 'video'];
 const stages = choices([['outline', '生成大纲'], ['template', '选择模板'], ['ppt', '生成 PPT'], ['speech_script', '生成演讲稿'], ['narration_audio', '生成配音'], ['video', '导出讲解视频']]);
 const defaults = { topic: '', requirements: '', content_mode: 'presentation', scenario: 'general', audience_type: '普通大众', custom_audience: '', page_count_mode: 'ai_decide', min_pages: 8, max_pages: 15, ppt_style: 'general', custom_style_prompt: '', language: 'zh', render_mode: 'html', generation_mode: 'freeform', package_version_id: '', network_mode: false, include_transition_pages: false, include_page_numbers: true, file_processing_mode: 'markitdown', content_analysis_depth: 'fast', content_urls: '', unattended_mode: false, unattended_template_mode: 'auto', unattended_template_id: '', unattended_speech_template_id: '', stop_at_stage: 'ppt', unattended_notify_in_app: true, unattended_notify_email: false };
+const layoutFields = ['content_mode', 'ppt_style', 'generation_mode', 'package_version_id', 'content_urls', 'language', 'page_count_mode', 'min_pages', 'max_pages', 'network_mode', 'audience_type', 'unattended_mode', 'stop_at_stage', 'unattended_template_mode'];
+// Undefined entries would hide the initial values on the first render.
+const pickDefined = (values: ApiData, keys: string[]) => Object.fromEntries(keys.filter(key => values?.[key] !== undefined).map(key => [key, values[key]]));
 const urls = (value: string) => String(value || '').split(/[\n,;\t ]+/).map(item => item.trim()).filter(Boolean).slice(0, 50);
 function projectURL(value: unknown) {
   if (typeof value !== 'string' || !value) return '';
@@ -38,7 +41,8 @@ function ComposerForm({ data, compact }: { data: ApiData; compact: boolean }) {
   const [pickingTemplate, setPickingTemplate] = useState(false);
   const advancedTriggerRef = useRef<HTMLButtonElement>(null);
   const pptStyleId = useId();
-  const watched = Form.useWatch(values => values, { form, preserve: true });
+  // Watch only what the layout reads: typing the topic must not redraw every control.
+  const watched = Form.useWatch(values => pickDefined(values, layoutFields), { form, preserve: true });
   const values = creationModeFields({ ...initial, ...watched });
   const isVideo = values.content_mode === videoExplainer;
   const selectedStyle = pptStyleSelection(values);
