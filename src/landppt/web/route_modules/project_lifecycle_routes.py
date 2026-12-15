@@ -112,45 +112,22 @@ async def web_dashboard(
 ):
     """项目仪表盘。"""
     try:
-        projects_response = await ppt_service.project_manager.list_projects(
-            page=1,
-            page_size=100,
-            user_id=user.id,
+        # Counts need every project's status, but never its slide content.
+        summary = await ppt_service.project_manager.dashboard_summary(
+            user.id, recent_limit=RECENT_PROJECT_CANDIDATE_LIMIT, todo_limit=3
         )
-        if projects_response.total > len(projects_response.projects):
-            projects_response = await ppt_service.project_manager.list_projects(
-                page=1,
-                page_size=projects_response.total,
-                user_id=user.id,
-            )
-        projects = projects_response.projects
-
-        total_projects = projects_response.total
-        completed_projects = len([project for project in projects if project.status == "completed"])
-        in_progress_projects = len([project for project in projects if project.status == "in_progress"])
-        draft_projects = len([project for project in projects if project.status == "draft"])
-        # Newest first, pinned first; the page trims this to whole card rows.
-        recent_projects = sorted(
-            projects, key=lambda project: (-int(project.is_pinned), -project.updated_at, project.project_id)
-        )[:RECENT_PROJECT_CANDIDATE_LIMIT]
-
-        active_todo_boards = []
-        for project in projects:
-            if project.status == "in_progress" and project.todo_board:
-                todo_board = await ppt_service.get_project_todo_board(project.project_id)
-                if todo_board:
-                    active_todo_boards.append(todo_board)
-
+        counts = summary["counts"]
         return templates.TemplateResponse(
             "pages/project/project_dashboard.html",
             {
                 "request": request,
-                "total_projects": total_projects,
-                "completed_projects": completed_projects,
-                "in_progress_projects": in_progress_projects,
-                "draft_projects": draft_projects,
-                "recent_projects": recent_projects,
-                "active_todo_boards": active_todo_boards[:3],
+                "total_projects": summary["total"],
+                "completed_projects": counts["completed"],
+                "in_progress_projects": counts["in_progress"],
+                "draft_projects": counts["draft"],
+                # Pinned first, then newest; the page trims this to whole card rows.
+                "recent_projects": summary["recent"],
+                "active_todo_boards": summary["todo_boards"],
             },
         )
     except Exception as exc:

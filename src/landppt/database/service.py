@@ -8,7 +8,8 @@ import logging
 import copy
 from typing import List, Optional, Dict, Any, Tuple
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.orm import load_only, selectinload
 
 logger = logging.getLogger(__name__)
 
@@ -152,74 +153,23 @@ class DatabaseService:
             "is_user_edited": bool(slide_data.get("is_user_edited", False)),
         }
     
-    def _convert_db_project_to_api(self, db_project: DBProject) -> PPTProject:
-        """Convert database project to API model"""
-        # Convert todo board if exists
-        todo_board = None
-        if db_project.todo_board:
-            stages = [
-                TodoStage(
-                    id=stage.stage_id,  # Map stage_id to id
-                    name=stage.title,   # Map title to name
-                    description=stage.description,
-                    status=stage.status,
-                    progress=stage.progress,
-                    subtasks=[],  # API model expects subtasks list
-                    result=stage.result or {},
-                    created_at=stage.created_at,
-                    updated_at=stage.updated_at
-                )
-                for stage in db_project.todo_board.stages
-            ]
+    def _reconcile_progress(
+        self, db_project: Any, *, actual_slide_count: int, has_slides_html: bool
+    ) -> Tuple[str, Optional[TodoBoard]]:
+        """Derive project status and the reconciled TODO board from stored facts.
 
-            todo_board = TodoBoard(
-                task_id=db_project.project_id,  # Map project_id to task_id
-                title=db_project.title,
-                stages=stages,
-                current_stage_index=db_project.todo_board.current_stage_index,
-                overall_progress=db_project.todo_board.overall_progress,
-                created_at=db_project.todo_board.created_at,
-                updated_at=db_project.todo_board.updated_at
-            )
-        
-        # Convert versions (avoid lazy loading issues)
-        versions = []
-
-        slides_data = []
-        if db_project.slides:
-            # 从slide_data表中加载实际的幻灯片数据
-            slides_data = []
-            for slide in sorted(db_project.slides, key=lambda x: x.slide_index):
-                slide_dict = {
-                    "slide_id": slide.slide_id,
-                    "title": slide.title,
-                    "content_type": slide.content_type,
-                    "html_content": slide.html_content,
-                    "metadata": slide.slide_metadata or {},
-                    "is_user_edited": slide.is_user_edited,
-                    "created_at": slide.created_at,
-                    "updated_at": slide.updated_at,
-                    "page_number": slide.slide_index + 1  # 添加page_number字段，从slide_index转换而来
-                }
-                for key in ("generation_failed", "generation_error", "composition_brief"):
-                    if key in slide_dict["metadata"]:
-                        slide_dict[key] = copy.deepcopy(slide_dict["metadata"][key])
-                slides_data.append(slide_dict)
-            logger.debug(f"Loaded {len(slides_data)} slides from slide_data table for project {db_project.project_id}")
-        elif db_project.slides_data:
-            # 如果slide_data表中没有数据，回退到使用projects表中的slides_data字段
-            slides_data = db_project.slides_data
-            logger.debug(f"Using slides_data from projects table for project {db_project.project_id}: {len(slides_data)} slides")
-
+        Needs only project_id, title, status, outline, confirmed_requirements and
+        todo_board, so summaries can call it without loading slide content.
+        """
         expected_slide_count = self._extract_expected_slide_count(db_project.outline)
-        actual_slide_count = len(slides_data)
         has_confirmed_requirements = bool(db_project.confirmed_requirements)
         has_outline = expected_slide_count > 0
-        has_any_ppt_output = actual_slide_count > 0 or bool(str(db_project.slides_html or "").strip())
+        has_any_ppt_output = actual_slide_count > 0 or has_slides_html
         has_complete_ppt = actual_slide_count > 0 and (
             expected_slide_count == 0 or actual_slide_count >= expected_slide_count
         )
 
+        reconciled_board = None
         if db_project.todo_board:
             reconciled_stages = []
             for stage in db_project.todo_board.stages:
@@ -285,7 +235,7 @@ class DatabaseService:
                     current_stage_index = i
                     break
 
-            todo_board = TodoBoard(
+            reconciled_board = TodoBoard(
                 task_id=db_project.project_id,
                 title=db_project.title,
                 stages=reconciled_stages,
@@ -303,6 +253,75 @@ class DatabaseService:
                 project_status = "in_progress"
             else:
                 project_status = "draft"
+        return project_status, reconciled_board
+
+    def _convert_db_project_to_api(self, db_project: DBProject) -> PPTProject:
+        """Convert database project to API model"""
+        # Convert todo board if exists
+        todo_board = None
+        if db_project.todo_board:
+            stages = [
+                TodoStage(
+                    id=stage.stage_id,  # Map stage_id to id
+                    name=stage.title,   # Map title to name
+                    description=stage.description,
+                    status=stage.status,
+                    progress=stage.progress,
+                    subtasks=[],  # API model expects subtasks list
+                    result=stage.result or {},
+                    created_at=stage.created_at,
+                    updated_at=stage.updated_at
+                )
+                for stage in db_project.todo_board.stages
+            ]
+
+            todo_board = TodoBoard(
+                task_id=db_project.project_id,  # Map project_id to task_id
+                title=db_project.title,
+                stages=stages,
+                current_stage_index=db_project.todo_board.current_stage_index,
+                overall_progress=db_project.todo_board.overall_progress,
+                created_at=db_project.todo_board.created_at,
+                updated_at=db_project.todo_board.updated_at
+            )
+        
+        # Convert versions (avoid lazy loading issues)
+        versions = []
+
+        slides_data = []
+        if db_project.slides:
+            # 从slide_data表中加载实际的幻灯片数据
+            slides_data = []
+            for slide in sorted(db_project.slides, key=lambda x: x.slide_index):
+                slide_dict = {
+                    "slide_id": slide.slide_id,
+                    "title": slide.title,
+                    "content_type": slide.content_type,
+                    "html_content": slide.html_content,
+                    "metadata": slide.slide_metadata or {},
+                    "is_user_edited": slide.is_user_edited,
+                    "created_at": slide.created_at,
+                    "updated_at": slide.updated_at,
+                    "page_number": slide.slide_index + 1  # 添加page_number字段，从slide_index转换而来
+                }
+                for key in ("generation_failed", "generation_error", "composition_brief"):
+                    if key in slide_dict["metadata"]:
+                        slide_dict[key] = copy.deepcopy(slide_dict["metadata"][key])
+                slides_data.append(slide_dict)
+            logger.debug(f"Loaded {len(slides_data)} slides from slide_data table for project {db_project.project_id}")
+        elif db_project.slides_data:
+            # 如果slide_data表中没有数据，回退到使用projects表中的slides_data字段
+            slides_data = db_project.slides_data
+            logger.debug(f"Using slides_data from projects table for project {db_project.project_id}: {len(slides_data)} slides")
+
+        actual_slide_count = len(slides_data)
+        project_status, reconciled_board = self._reconcile_progress(
+            db_project,
+            actual_slide_count=actual_slide_count,
+            has_slides_html=bool(str(db_project.slides_html or "").strip()),
+        )
+        if reconciled_board is not None:
+            todo_board = reconciled_board
 
         preference = next((
             item for item in vars(db_project).get("library_preferences", [])
@@ -416,6 +435,114 @@ class DatabaseService:
             return None
         return self._convert_db_project_to_api(db_project)
     
+    async def dashboard_summary(
+        self, user_id: int, recent_limit: int, todo_limit: int
+    ) -> Dict[str, Any]:
+        """Status counts, recent cards and active boards without loading deck content."""
+        slide_counts = (
+            select(DBSlideData.project_id, func.count(DBSlideData.id).label("n"))
+            .group_by(DBSlideData.project_id)
+            .subquery()
+        )
+        stmt = (
+            select(DBProject, func.coalesce(slide_counts.c.n, 0))
+            .outerjoin(slide_counts, slide_counts.c.project_id == DBProject.project_id)
+            .where(DBProject.user_id == user_id)
+            .options(
+                load_only(
+                    DBProject.id, DBProject.project_id, DBProject.user_id, DBProject.title,
+                    DBProject.scenario, DBProject.status, DBProject.outline,
+                    DBProject.confirmed_requirements, DBProject.created_at, DBProject.updated_at,
+                ),
+                selectinload(DBProject.library_preferences),
+                selectinload(DBProject.todo_board).selectinload(DBTodoBoard.stages),
+            )
+            .order_by(DBProject.updated_at.desc(), DBProject.project_id.asc())
+        )
+        rows = (await self.session.execute(stmt)).all()
+
+        # Only decks without slide rows need the legacy JSON pages or the HTML blob
+        # (scanning every deck's HTML dominated the query).
+        legacy_ids = [row[0].project_id for row in rows if not row[1]]
+        legacy_slides: Dict[str, Any] = {}
+        html_ids = set()
+        if legacy_ids:
+            legacy = await self.session.execute(
+                select(DBProject.project_id, DBProject.slides_data, DBProject.slides_html)
+                .where(DBProject.project_id.in_(legacy_ids))
+            )
+            for pid, data, html in legacy:
+                if isinstance(data, list) and data:
+                    legacy_slides[pid] = data
+                if str(html or "").strip():
+                    html_ids.add(pid)
+
+        projects = []
+        for db_project, slide_count in rows:
+            count = slide_count or len(legacy_slides.get(db_project.project_id, []))
+            status, board = self._reconcile_progress(
+                db_project, actual_slide_count=count,
+                has_slides_html=db_project.project_id in html_ids,
+            )
+            preference = next((
+                item for item in db_project.library_preferences if item.user_id == db_project.user_id
+            ), None)
+            projects.append(PPTProject(
+                project_id=db_project.project_id,
+                title=db_project.title,
+                scenario=db_project.scenario,
+                topic="",
+                user_id=db_project.user_id,
+                status=status,
+                is_favorite=bool(preference and preference.is_favorite),
+                is_pinned=bool(preference and preference.is_pinned),
+                todo_board=board,
+                created_at=db_project.created_at,
+                updated_at=db_project.updated_at,
+            ))
+
+        recent = sorted(
+            projects, key=lambda item: (-int(item.is_pinned), -item.updated_at, item.project_id)
+        )[:recent_limit]
+        await self._attach_cover_urls(recent, legacy_slides)
+        counts = {name: sum(1 for item in projects if item.status == name)
+                  for name in ("completed", "in_progress", "draft")}
+        boards = [item.todo_board for item in projects
+                  if item.status == "in_progress" and item.todo_board][:todo_limit]
+        return {"total": len(projects), "counts": counts, "recent": recent, "todo_boards": boards}
+
+    async def _attach_cover_urls(
+        self, projects: List[PPTProject], legacy_slides: Dict[str, Any]
+    ) -> None:
+        """Load only page one per card; same identity as the full converter."""
+        ids = [item.project_id for item in projects]
+        if not ids:
+            return
+        first = (
+            select(
+                DBSlideData.project_id,
+                DBSlideData.html_content,
+                DBSlideData.slide_metadata,
+                func.row_number().over(
+                    partition_by=DBSlideData.project_id,
+                    order_by=(DBSlideData.slide_index, DBSlideData.id),
+                ).label("rank"),
+            )
+            .where(DBSlideData.project_id.in_(ids))
+            .subquery()
+        )
+        result = await self.session.execute(
+            select(first.c.project_id, first.c.html_content, first.c.slide_metadata)
+            .where(first.c.rank == 1)
+        )
+        pages = {
+            pid: [{"html_content": html, "metadata": metadata or {}}]
+            for pid, html, metadata in result
+        }
+        for item in projects:
+            slides = pages.get(item.project_id) or legacy_slides.get(item.project_id)
+            item.cover_url = project_cover_url(item.project_id, slides)
+
     async def list_projects(self, page: int = 1, page_size: int = 10, 
                           status: Optional[str] = None,
                           user_id: Optional[int] = None,

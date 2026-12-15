@@ -93,7 +93,7 @@ async def test_rename_project_rejects_blank_title():
 @pytest.mark.asyncio
 async def test_dashboard_renders_model_timestamp_without_falling_back_to_error(monkeypatch):
     from fastapi import Request
-    from landppt.api.models import PPTProject, ProjectListResponse
+    from landppt.api.models import PPTProject
     from landppt.web.route_modules import project_lifecycle_routes
 
     project = PPTProject(
@@ -106,9 +106,12 @@ async def test_dashboard_renders_model_timestamp_without_falling_back_to_error(m
     calls = []
 
     class ProjectManager:
-        async def list_projects(self, **query):
-            calls.append(query)
-            return ProjectListResponse(projects=[project], total=1, page=1, page_size=100)
+        async def dashboard_summary(self, user_id, **limits):
+            calls.append((user_id, limits))
+            return {
+                "total": 1, "recent": [project], "todo_boards": [],
+                "counts": {"completed": 1, "in_progress": 0, "draft": 0},
+            }
 
     monkeypatch.setattr(
         project_lifecycle_routes, "ppt_service",
@@ -126,13 +129,13 @@ async def test_dashboard_renders_model_timestamp_without_falling_back_to_error(m
     assert payload["projects"][0]["project_id"] == project.project_id
     assert payload["projects"][0]["updated"]
     assert payload["stats"] == [1, 1, 0, 0]
-    assert calls == [{"page": 1, "page_size": 100, "user_id": 17}]
+    assert calls == [(17, {"recent_limit": 12, "todo_limit": 3})]
 
 
 @pytest.mark.asyncio
 async def test_dashboard_ships_recent_project_candidates_newest_first(monkeypatch):
     from fastapi import Request
-    from landppt.api.models import PPTProject, ProjectListResponse
+    from landppt.api.models import PPTProject
     from landppt.web.route_modules import project_lifecycle_routes
 
     projects = [
@@ -148,10 +151,13 @@ async def test_dashboard_ships_recent_project_candidates_newest_first(monkeypatc
     ]
 
     class ProjectManager:
-        async def list_projects(self, **query):
-            return ProjectListResponse(
-                projects=projects, total=len(projects), page=1, page_size=100
-            )
+        async def dashboard_summary(self, user_id, recent_limit, todo_limit):
+            # The service owns ordering; the route must pass rows through untouched.
+            recent = sorted(projects, key=lambda p: -p.updated_at)[:recent_limit]
+            return {
+                "total": len(projects), "recent": recent, "todo_boards": [],
+                "counts": {"completed": len(projects), "in_progress": 0, "draft": 0},
+            }
 
     monkeypatch.setattr(
         project_lifecycle_routes, "ppt_service",

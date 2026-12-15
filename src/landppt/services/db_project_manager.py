@@ -97,6 +97,14 @@ class DatabaseProjectManager:
         finally:
             await db_service.session.close()
     
+    async def dashboard_summary(self, user_id: int, recent_limit: int, todo_limit: int) -> Dict[str, Any]:
+        """Dashboard counts and cards without loading deck content."""
+        db_service = await self._get_db_service()
+        try:
+            return await db_service.dashboard_summary(user_id, recent_limit, todo_limit)
+        finally:
+            await db_service.session.close()
+
     async def list_projects(self, page: int = 1, page_size: int = 10,
                           status: Optional[str] = None,
                           user_id: Optional[int] = None,
