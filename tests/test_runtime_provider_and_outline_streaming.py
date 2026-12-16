@@ -26,6 +26,7 @@ from landppt.ai.base import AIResponse, MessageRole
 from landppt.services.outline.project_outline_research_service import ProjectOutlineResearchService
 from landppt.services.outline.project_outline_streaming_service import ProjectOutlineStreamingService
 from landppt.services.research.keenable_provider import KeenableAccessError, KeenableSearchError
+from landppt.services.research.specstream_provider import SpecStreamAccessError, SpecStreamSearchError
 from landppt.services.runtime import runtime_research_service as runtime_research_module
 from landppt.services.runtime.runtime_provider_service import RuntimeProviderService
 from landppt.services.runtime.runtime_research_service import RuntimeResearchService
@@ -440,6 +441,8 @@ async def test_video_outline_stream_receives_research_and_visual_direction(monke
     [
         (KeenableAccessError(401), "HTTP 401"),
         (KeenableSearchError("All Keenable searches failed."), "Keenable 联网检索失败"),
+        (SpecStreamAccessError(402, "Out of credit"), "HTTP 402"),
+        (SpecStreamSearchError("All SpecStream searches failed."), "SpecStream 联网检索失败"),
     ],
 )
 async def test_outline_stream_continues_after_keenable_research_fails(monkeypatch, failure, reason):

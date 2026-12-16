@@ -453,7 +453,7 @@ async def update_all_config(
         system_scoped = {}
         user_scoped = dict(filtered_config or {})
         if getattr(user, "is_admin", False):
-            for key in ("tavily_api_key", "deepseek_api_key"):
+            for key in ("tavily_api_key", "deepseek_api_key", "specstream_api_key"):
                 if key in user_scoped:
                     system_scoped[key] = user_scoped.pop(key)
 
@@ -708,7 +708,7 @@ async def update_config_by_category(
         system_scoped = {}
         user_scoped = dict(filtered_config or {})
         if category == "generation_params" and getattr(user, "is_admin", False):
-            for key in ("tavily_api_key", "deepseek_api_key"):
+            for key in ("tavily_api_key", "deepseek_api_key", "specstream_api_key"):
                 if key in user_scoped:
                     system_scoped[key] = user_scoped.pop(key)
 

@@ -27,6 +27,8 @@ function researchProviderLabel(data: ApiData) {
   switch (provider) {
     case 'keenable':
       return data.keenable_configured ? 'Keenable 已配置' : 'Keenable 公开搜索';
+    case 'specstream':
+      return data.specstream_configured ? 'SpecStream 已配置' : 'SpecStream 未配置';
     case 'deepseek':
       return data.deepseek_configured ? 'DeepSeek 已配置' : 'DeepSeek 未配置';
     default:
