@@ -94,6 +94,9 @@ app:
   # 应用配置（写入 ConfigMap，作为环境变量注入）
   env:
     LANDPPT_ENABLE_API_DOCS: "false"
+    # 仅在配置受信任的 HTTPS 域名后启用智能体入口。
+    LANDPPT_ENABLE_MCP: "false"
+    LANDPPT_MCP_HOSTS: ""
     LANDPPT_ALLOW_HEADER_SESSION_AUTH: "false"
     ENABLE_CREDITS_SYSTEM: "true"
     INVITE_CODE_REQUIRED_FOR_REGISTRATION: "false"

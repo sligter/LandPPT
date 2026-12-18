@@ -602,6 +602,8 @@ class AppConfig(BaseSettings):
     secret_key: str = Field(default="your-secret-key-here", env="SECRET_KEY")
     access_token_expire_minutes: int = Field(default=20160, env="ACCESS_TOKEN_EXPIRE_MINUTES")  # 2 weeks
     enable_api_docs: bool = Field(default=True, env="LANDPPT_ENABLE_API_DOCS")
+    enable_mcp: bool = Field(default=True, env="LANDPPT_ENABLE_MCP")
+    mcp_hosts: str = Field(default="", env="LANDPPT_MCP_HOSTS")
     bootstrap_admin_enabled: bool = Field(default=True, env="LANDPPT_BOOTSTRAP_ADMIN_ENABLED")
     bootstrap_admin_username: Optional[str] = Field(default="admin", env="LANDPPT_BOOTSTRAP_ADMIN_USERNAME")
     bootstrap_admin_password: Optional[str] = Field(default="admin123", env="LANDPPT_BOOTSTRAP_ADMIN_PASSWORD")
@@ -739,6 +741,7 @@ class AppConfig(BaseSettings):
         "auto_migrate_on_startup",
         "auto_migrate_fail_fast",
         "enable_api_docs",
+        "enable_mcp",
         "bootstrap_admin_enabled",
         "allow_header_session_auth",
         "enable_credits_system",

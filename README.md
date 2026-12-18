@@ -30,7 +30,7 @@
 | 深度研究 | Tavily + SearXNG，实时抓取并摘要网络信息 |
 | 讲稿与视频 | 演讲稿 + Edge-TTS 逐页讲解，可导出 1080p 视频 |
 | 多格式导出 | PDF / HTML / PPTX / 图片 / DOCX / Markdown |
-| 自动化 | OpenAI 兼容 API + REST API，支持 API Key 鉴权 |
+| 自动化 | MCP（Streamable HTTP）、OpenAI 兼容 API 和 REST API，支持 API Key 鉴权 |
 
 [文档指南](http://landppt-doc.52yyds.top/docs) · [Docker Hub](https://hub.docker.com/r/bradleylzh/landppt) · [Issues](https://github.com/sligter/LandPPT/issues)
 
@@ -371,6 +371,33 @@ PPTX 的“视觉复刻”由 AI 参考原页图片重建可编辑版式，可�
 - API Key 鉴权，便于接入 CI、脚本、n8n 等  
 - OpenAI 兼容：`/v1/chat/completions`、`/v1/completions`、`/v1/models`  
 - 项目级导出 / 分享 / 讲稿接口，适合非浏览器工作流  
+
+#### 通过 MCP 连接智能体
+
+用 `uv run python run.py` 启动更新后的源码，或用 `docker compose -f docker-compose-dev.yaml up -d --build` 重建开发容器。挂载源码的旧容器必须重建才能安装 MCP 依赖，单独重启不会安装新包。
+
+登录 LandPPT，打开[个人资料 → MCP 配置](http://localhost:8000/auth/profile#mcp)，复制当前站点的服务器 URL 和请求头名称。在 [API Key](http://localhost:8000/auth/profile#apikeys) 中为智能体新建一把密钥，点击「复制 MCP 请求头值」即可复制带 `Bearer ` 前缀的完整值。不要填模型供应商的 Key。
+
+在智能体中选择「通过 URL 添加应用」，按下表填写。同一台电脑上不必另开 MCP 进程。
+
+| 字段 | 值 |
+| --- | --- |
+| 服务器名称 | `LandPPT` |
+| 服务器类型 | 连接到 URL（Streamable HTTP） |
+| 服务器 URL | `http://127.0.0.1:8000/mcp` |
+| 请求头 | 名称 `Authorization`，值 `Bearer <个人 API Key>`（去掉尖括号）；也可以只填 `X-API-Key`，值为密钥本身 |
+
+**测试连接**：让智能体“用 LandPPT 列出最近 3 个项目，不要修改或生成内容”。能返回项目或空列表就表示已连通。
+
+- **创作**：用 `landppt_create_project` 确认需求。科普视频图解可指定 `content_mode=video_explainer`。用 `landppt_generate` 依次启动 `outline`、`free_template`，审阅模板后调用 `landppt_confirm_template`，再启动 `slides`。每步用 `landppt_get_task` 等待结果，超时先查任务和项目，避免重复计费。已选模板包的项目跳过自由模板步骤。
+- **导出**：`landppt_export` 启动标准 PPTX 或 PDF 导出，完成后用 `landppt_get_task` 取得下载链接。用已登录的浏览器或带同一请求头的下载器打开，文件不会自动公开。
+- **更多操作**：`landppt_search` 搜索模板、逐页编辑、配图、讲稿、配音、视频导出等功能；用 `landppt_describe` 查看参数，再用 `landppt_call` 调用。例如搜索 `narration-video`，保留返回的操作名，在 `path_params` 单独传入 `project_id`。小文件通过 `files` 传入 `field`、`filename` 和 `content_base64`；当前 MCP 请求整体限 4 MiB，大文件请走网页或 REST 上传。删除项目、恢复版本或生成公开分享链接前，须先征得用户同意，再传 `confirm=true`。
+
+密钥继承账号权限和额度，建议使用独立的普通账号。**导出讲解视频（MP4）和启动无人值守流程仍需管理员权限**。MCP 只接受密钥，不接受登录 Cookie；不提供密钥管理、系统配置、数据库维护或仅在浏览器内执行的原生矢量 PPTX 导出。各操作仍受服务端模型和导出组件配置限制。
+
+**异机连接**：`127.0.0.1` 指智能体所在的机器。默认只接受本机 Host；远程部署请配置 HTTPS，在服务端设置 `LANDPPT_MCP_HOSTS=ppt.example.com`（多个域名用逗号分隔，非标准端口也要写上），重启后连接 `https://ppt.example.com/mcp`。反向代理需保留原始 Host、协议和鉴权头。401 请检查密钥，421 请检查 Host，403 请检查 Origin 或账号权限。设置 `LANDPPT_ENABLE_MCP=false` 并重启可关闭 MCP。
+
+Helm 部署默认关闭 MCP。需要启用时，在 `app.env` 下将 `LANDPPT_ENABLE_MCP` 设为 `"true"` 并配置 `LANDPPT_MCP_HOSTS`。
 
 ---
 

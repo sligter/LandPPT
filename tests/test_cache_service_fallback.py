@@ -1,4 +1,34 @@
+import asyncio
+
 import pytest
+
+
+@pytest.mark.asyncio
+async def test_concurrent_worker_slots_wait_for_initial_valkey_connection(monkeypatch):
+    import landppt.services.cache_service as mod
+    from landppt.core.config import app_config
+
+    await mod.close_cache_service()
+    monkeypatch.setattr(app_config, "cache_backend", "valkey")
+    attempts = 0
+
+    async def connect(self):
+        nonlocal attempts
+        attempts += 1
+        await asyncio.sleep(0)
+        self._connected = True
+        return True
+
+    async def start_slot():
+        service = await mod.get_cache_service()
+        return service.is_connected
+
+    monkeypatch.setattr(mod.CacheService, "connect", connect)
+    try:
+        assert all(await asyncio.gather(start_slot(), start_slot(), start_slot()))
+        assert attempts == 1
+    finally:
+        await mod.close_cache_service()
 
 
 @pytest.mark.asyncio

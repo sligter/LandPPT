@@ -2,6 +2,7 @@
 Cache service using Valkey (Redis-compatible) for caching and session management
 """
 
+import asyncio
 import json
 import logging
 from typing import Optional, Dict, Any, List, Tuple
@@ -403,13 +404,20 @@ class CacheService:
 
 # Global cache service instance
 _cache_service: Optional[CacheService] = None
+_cache_init_lock = asyncio.Lock()
 
 
 async def get_cache_service() -> CacheService:
     """Get or create global cache service instance."""
     global _cache_service
 
-    if _cache_service is None:
+    if _cache_service is not None:
+        return _cache_service
+
+    # Concurrent worker slots must not see a client before its initial ping.
+    async with _cache_init_lock:
+        if _cache_service is not None:
+            return _cache_service
         from ..core.config import app_config
 
         cache_backend = str(getattr(app_config, 'cache_backend', 'memory') or 'memory').lower()
@@ -417,13 +425,14 @@ async def get_cache_service() -> CacheService:
         use_valkey = cache_backend == 'valkey'
 
         logger.info(f"CacheService init: backend={cache_backend}, enabled={use_valkey}, url={valkey_url}")
-        _cache_service = CacheService(url=valkey_url, enabled=use_valkey)
+        service = CacheService(url=valkey_url, enabled=use_valkey)
 
         if use_valkey:
-            connected = await _cache_service.connect()
+            connected = await service.connect()
             logger.info(f"CacheService connect result: {connected}")
 
-    return _cache_service
+        _cache_service = service
+        return service
 
 
 async def close_cache_service():

@@ -312,6 +312,31 @@ h2 { margin: 0; font-size: 16px; font-weight: 600; }
 .account-table .ant-table-cell { overflow-wrap: anywhere; }
 .api-key-result { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 12px; }
 .api-key-result code { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mcp-guide { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 32px; padding: 8px 12px 12px; }
+.mcp-guide h2 { font-size: 16px; line-height: 1.6; margin: 0; font-weight: 600; }
+.mcp-guide p { line-height: 1.75; color: var(--lp-secondary); margin: 8px 0 0; overflow-wrap: anywhere; }
+.mcp-guide strong { color: var(--lp-text); font-weight: 500; }
+.mcp-key-link { color: var(--lp-text); text-decoration: underline; text-underline-offset: 3px; font: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.mcp-fields, .mcp-example { background: var(--lp-elevated); border-radius: var(--lp-radius-card); }
+.mcp-fields { margin: 18px 0 12px; padding: 0 16px; }
+.mcp-fields > div { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; min-height: 52px; padding: 10px 0; }
+.mcp-fields > div + div { border-top: 1px solid var(--lp-border); }
+.mcp-fields dt, .mcp-fields code span { color: var(--lp-secondary); }
+.mcp-fields dd, .mcp-example { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; overflow-wrap: anywhere; }
+.mcp-guide code { font: 14px/1.6 Consolas, monospace; min-width: 0; }
+.mcp-guide .ant-btn { flex-shrink: 0; }
+.mcp-help { border-left: 1px solid var(--lp-border); padding-left: 32px; }
+.mcp-help h2:not(:first-child) { margin-top: 24px; }
+.mcp-example { margin-top: 10px; padding: 12px; line-height: 1.65; }
+@media (max-width: 1020px) {
+  .mcp-guide { grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 4px; }
+  .mcp-help { border-left: 0; border-top: 1px solid var(--lp-border); padding: 20px 0 0; }
+}
+@media (max-width: 540px) {
+  .mcp-fields { padding: 0 12px; }
+  .mcp-fields > div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .api-key-result code { flex-basis: 100%; }
+}
 .credits-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .credit-pricing-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .credit-pricing-grid p { margin: 4px 0 0; }

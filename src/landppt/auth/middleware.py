@@ -23,6 +23,7 @@ def _is_api_path(path: str) -> bool:
     """Detect API-style paths that should return JSON auth errors."""
     return (
         path == "/api"
+        or path in ("/mcp", "/mcp/")
         or path.startswith("/api/")
         or path == "/v1"
         or path.startswith("/v1/")
@@ -147,6 +148,8 @@ class AuthMiddleware:
         """Resolve the request user: cache first, then the database in a worker thread."""
         session_id = _extract_session_id(request)
         has_api_key = _extract_api_key(request) is not None
+        if request.url.path in ("/mcp", "/mcp/") and not has_api_key:
+            return None
         if not session_id and not has_api_key:
             # Anonymous request: nothing to look up, skip the database entirely.
             return None

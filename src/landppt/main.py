@@ -13,7 +13,7 @@ import logging
 import os
 import sys
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from . import __version__
 from .api.openai_compat import router as openai_router
 from .api.landppt_api import router as landppt_router
@@ -51,10 +51,11 @@ async def lifespan(application):
     """Always release application resources, including on cancellation."""
     try:
         await startup_event()
-        try:
-            yield
-        except asyncio.CancelledError:
-            logger.info("Application lifespan cancelled")
+        async with mcp_gateway.run(application) if mcp_gateway else nullcontext():
+            try:
+                yield
+            except asyncio.CancelledError:
+                logger.info("Application lifespan cancelled")
     finally:
         await shutdown_event()
 
@@ -137,6 +138,25 @@ async def metrics_middleware(request, call_next):
             status_code,
             time.perf_counter() - started_at,
         )
+
+# Source-mounted deployments can briefly run new code on a pre-MCP image.
+mcp_gateway = None
+app.state.mcp_status = "disabled"
+if app_config.enable_mcp:
+    try:
+        from .api.mcp_server import MCPGateway
+    except ModuleNotFoundError as exc:
+        if exc.name != "mcp":
+            raise
+        app.state.mcp_status = "missing"
+        logger.error(
+            "MCP unavailable: missing Python package 'mcp'. Run uv sync or "
+            "docker compose -f docker-compose-dev.yaml up -d --build landppt worker."
+        )
+    else:
+        mcp_gateway = MCPGateway()
+        app.add_route("/mcp", mcp_gateway, name="mcp")
+        app.state.mcp_status = "enabled"
 
 # Include routers
 app.include_router(auth_router, prefix="", tags=["Authentication"])

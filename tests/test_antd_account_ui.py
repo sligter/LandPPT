@@ -406,6 +406,36 @@ def test_profile_credit_visibility_and_public_payload(ui_page, enabled):
         assert any("/credits/api/checkin-status" in url for url in reads)
 
 
+@pytest.mark.parametrize("width", [1440, 360])
+def test_profile_mcp_instructions_and_copy(ui_page, width):
+    page, load = ui_page
+    page.set_viewport_size({"width": width, "height": 900})
+    profile(page, load, "mcp", mcp_status="enabled")
+    page.get_by_role("heading", name="连接智能体").wait_for()
+    page.evaluate(
+        "window.copied='';document.execCommand=()=>{window.copied=document.activeElement.value;return true}"
+    )
+    for field, value in [
+        ("服务器 URL", "http://ui.test/mcp"),
+        ("请求头名称", "Authorization"),
+        ("测试指令", "用 LandPPT 列出我最近的 3 个项目，不要修改或生成内容。"),
+    ]:
+        page.get_by_role("button", name="复制" + field, exact=True).click()
+        assert page.evaluate("window.copied") == value
+    assert page.locator(".mcp-guide").evaluate("e => e.scrollWidth <= e.clientWidth + 1")
+    page.locator(".mcp-guide").get_by_role("button", name="API Key").click()
+    page.get_by_label("Key 名称", exact=True).wait_for()
+    page.get_by_text("查看 MCP 配置", exact=True).click()
+    page.get_by_role("heading", name="连接智能体").wait_for()
+
+
+def test_mcp_missing_dependency_does_not_offer_broken_url(ui_page):
+    page, load = ui_page
+    profile(page, load, "mcp", mcp_status="missing")
+    page.get_by_text("MCP 依赖未安装", exact=True).wait_for()
+    assert not page.get_by_role("button", name="复制服务器 URL").count()
+
+
 def test_api_key_create_failure_retains_values_and_blank_optionals_are_omitted(ui_page):
     page, load = ui_page
     writes = []
@@ -425,7 +455,7 @@ def test_api_key_create_failure_retains_values_and_blank_optionals_are_omitted(u
             )
 
     page.route("**/api/auth/api-keys*", api)
-    profile(page, load, "apikeys")
+    profile(page, load, "apikeys", mcp_status="enabled")
     page.get_by_label("Key 名称", exact=True).fill("automation")
     page.get_by_role("button", name="创建 / 轮换", exact=True).click()
     page.get_by_text("创建暂时失败", exact=True).wait_for()
@@ -439,6 +469,8 @@ def test_api_key_create_failure_retains_values_and_blank_optionals_are_omitted(u
     page.get_by_role("button", name="复制 Key", exact=True).click()
     page.get_by_text("API Key 已复制", exact=True).wait_for()
     assert page.evaluate("window.copied") == "test-once-only-key"
+    page.get_by_role("button", name="复制 MCP 请求头值", exact=True).click()
+    assert page.evaluate("window.copied") == "Bearer test-once-only-key"
 
 
 def test_api_key_custom_rotation_and_delete_confirmation_retry(ui_page):

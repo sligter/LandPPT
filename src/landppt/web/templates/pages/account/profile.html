@@ -2,6 +2,7 @@
 {% block title %}个人资料 - LandPPT{% endblock %}
 {% block page_data %}
 "page": "profile",
+"mcpStatus": {{ (request.app.state.mcp_status if request.app is defined else mcp_status) | default("disabled") | tojson }},
 "error": {{ (error | default(none)) | tojson }}, "success": {{ (success | default(none)) | tojson }},
 "profile": {
     "username": {{ user.username | tojson }}, "email": {{ (user.email | default(none)) | tojson }},

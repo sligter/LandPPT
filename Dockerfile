@@ -64,7 +64,7 @@ COPY --from=frontend-builder /src/landppt/web/static/antd/ ./src/landppt/web/sta
 RUN uv sync --active --no-dev --frozen --extra-index-url=https://pypi.apryse.com && \
     # Clean up build artifacts
     find /opt/venv -name "*.pyc" -delete && \
-    find /opt/venv -name "__pycache__" -type d -exec rm -rf {} + 2>/dev/null || true
+    find /opt/venv -name "__pycache__" -type d -empty -delete
 
 # Sanity check: fail the build early if core runtime deps are missing.
 RUN /opt/venv/bin/python -c "import fastapi, uvicorn, edge_tts; print('Core deps installed')"
@@ -166,7 +166,7 @@ COPY --from=builder /opt/venv /opt/venv
 COPY --from=builder /opt/playwright-browsers /opt/playwright-browsers
 
 # Sanity check: ensure the copied venv is usable in the runtime image.
-RUN /opt/venv/bin/python -c "import fastapi, uvicorn; print('Runtime venv OK')"
+RUN /opt/venv/bin/python -c "import fastapi, uvicorn; from mcp.server.fastmcp import FastMCP; print('Runtime venv OK')"
 
 # Set permissions for landppt user and playwright browsers
 RUN chown -R landppt:landppt /home/landppt && \

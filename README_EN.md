@@ -30,7 +30,7 @@ Current version: **0.6.0**.
 | Deep research | Tavily + SearXNG for live web retrieval and summaries |
 | Scripts & video | Speech scripts + Edge-TTS per-slide narration; 1080p video export |
 | Multi-format export | PDF / HTML / PPTX / images / DOCX / Markdown |
-| Automation | OpenAI-compatible API + REST APIs with API-key auth |
+| Automation | MCP (Streamable HTTP), OpenAI-compatible API and REST APIs with API-key auth |
 
 [Documentation](http://landppt-doc.52yyds.top/docs) · [Docker Hub](https://hub.docker.com/r/bradleylzh/landppt) · [Issues](https://github.com/sligter/LandPPT/issues)
 
@@ -365,6 +365,22 @@ Visual reconstruction uses AI to rebuild editable layouts from slide images and 
 - API-key auth for CI, scripts, n8n, custom backends  
 - OpenAI-compatible: `/v1/chat/completions`, `/v1/completions`, `/v1/models`  
 - Project-level export / share / speech endpoints for non-browser flows  
+
+#### Connect an MCP agent
+
+Start the updated source with `uv run python run.py`, or rebuild the development stack with `docker compose -f docker-compose-dev.yaml up -d --build`. Restarting a source-mounted container alone will not install the MCP dependency.
+
+Copy the URL and header name from [Profile → MCP configuration](http://localhost:8000/auth/profile#mcp). Create a personal LandPPT key under [Profile → API Key](http://localhost:8000/auth/profile#apikeys) and copy the MCP header value, which already includes the `Bearer ` prefix. In your agent, add **LandPPT** as a Streamable HTTP server at `http://127.0.0.1:8000/mcp`. Set the header `Authorization: Bearer <personal key>` or `X-API-Key: <personal key>`. Use a dedicated non-admin account; keys inherit account permissions and usage charges. Cookies and model provider keys cannot authenticate MCP.
+
+Try “List my three most recent LandPPT projects without changing anything.” For a new presentation use `landppt_create_project`, then `landppt_generate` for `outline` and `free_template`. Review the template, call `landppt_confirm_template`, then generate `slides`. Poll `landppt_get_task` after each stage and after `landppt_export` (PDF or standard PPTX). Downloads require authentication. Check existing tasks before retrying billable work.
+
+Use `landppt_search`, `landppt_describe` and `landppt_call` for additional operations such as template packages, editing, narration and video exports. Pass path parameters separately. For small uploads, each `files` entry has `field`, `filename` and `content_base64` (4 MiB total request limit). Obtain user approval before setting `confirm=true` for deletion, version restoration or public sharing. Credential management, system configuration, database maintenance and browser-only vector exports are outside the MCP catalog.
+
+Narrated MP4 export and starting unattended runs still require admin privileges.
+
+Loopback refers to the agent's machine. For remote access, serve HTTPS, set `LANDPPT_MCP_HOSTS=ppt.example.com` (comma-separated, include nonstandard ports), preserve the Host, protocol and auth headers through the proxy, restart, and use `https://ppt.example.com/mcp`. To disable MCP, set `LANDPPT_ENABLE_MCP=false` and restart.
+
+The Helm chart disables MCP by default. To enable it, set `LANDPPT_ENABLE_MCP: "true"` and configure `LANDPPT_MCP_HOSTS` under `app.env`.
 
 ---
 
