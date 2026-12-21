@@ -1,4 +1,10 @@
-# LandPPT - AI-Powered PPT Generation Platform
+<div align="center">
+
+<img src="https://img.pub/p/e810c5680509b4f051a5.png" width="128" alt="LandPPT Logo" />
+
+# LandPPT
+
+An LLM-powered presentation platform: turn a topic or uploaded document into editable HTML / SVG slides, with speech scripts, per-slide narration, video export, and multi-format output.
 
 [![GitHub stars](https://img.shields.io/github/stars/sligter/LandPPT?style=flat-square)](https://github.com/sligter/LandPPT/stargazers)
 [![GitHub forks](https://img.shields.io/github/forks/sligter/LandPPT?style=flat-square)](https://github.com/sligter/LandPPT/network)
@@ -7,222 +13,108 @@
 [![Python](https://img.shields.io/badge/python-3.11+-blue.svg?style=flat-square)](https://www.python.org)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.104+-green.svg?style=flat-square)](https://fastapi.tiangolo.com)
 [![Docker](https://img.shields.io/badge/docker-supported-blue.svg?style=flat-square)](https://hub.docker.com/r/bradleylzh/landppt)
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/sligter/LandPPT)
 
-**English** | [中文](README.md)
+[简体中文](README.md) · **English** · Version `0.6.0`
 
-Current version: **0.6.0**.
+[Documentation](http://landppt-doc.52yyds.top/docs) · [Docker Hub](https://hub.docker.com/r/bradleylzh/landppt) · [Issues](https://github.com/sligter/LandPPT/issues) · [Discussions](https://github.com/sligter/LandPPT/discussions) · [Deployment Guide](deploy/README.md)
 
-<div align="center">
-  <img src="https://img.pub/p/e810c5680509b4f051a5.png" width="160" alt="LandPPT Logo" />
-  <p><b>Topic / Document → Outline → HTML PPT → Script / Narration / Export</b></p>
 </div>
-
-**In one line:** LandPPT is an LLM-powered presentation platform—turn a topic or uploaded document into an editable professional deck, with speech scripts, narrated video, and multi-format export.
-
-**Core capabilities:**
-
-| Capability | Description |
-|------------|-------------|
-| One-click generation | Topic to full PPT, with parallel slide generation |
-| Quick mode | AI-written content matched to reusable template package layouts and rendered as SVG |
-| Smart images | Local gallery / web stock / AI generation |
-| Deep research | Tavily + SearXNG for live web retrieval and summaries |
-| Scripts & video | Speech scripts + Edge-TTS per-slide narration; 1080p video export |
-| Multi-format export | PDF / HTML / PPTX / images / DOCX / Markdown |
-| Automation | MCP (Streamable HTTP), OpenAI-compatible API and REST APIs with API-key auth |
-
-[Documentation](http://landppt-doc.52yyds.top/docs) · [Docker Hub](https://hub.docker.com/r/bradleylzh/landppt) · [Issues](https://github.com/sligter/LandPPT/issues)
-
----
-
-## ❤️ Sponsorship
-
-LandPPT is open source. Sponsorship from individuals and companies is welcome and helps keep the project developed and maintained. If you are interested, email [ai@yydsapp.com](mailto:ai@yydsapp.com) or reach us in [Discussions](https://github.com/sligter/LandPPT/discussions).
-
----
-
-## Table of Contents
-
-- [Overview](#overview)
-- [Features](#features)
-- [Screenshots](#screenshots)
-- [Dependencies & Scope](#dependencies--scope)
-- [Quick Start](#quick-start)
-- [Usage Guide](#usage-guide)
-- [Quick mode & template packages](#5-quick-mode--template-packages)
-- [Configuration](#configuration)
-- [FAQ](#faq)
-- [Contributing](#contributing)
-- [License](#license)
-- [Contact](#contact)
-
----
-
-## Overview
-
-LandPPT folds outline writing, layout, imagery, speaker notes, and export into one AI workflow:
-
-1. **Input** — topic text, or PDF / Word / Excel / PowerPoint / Markdown / image documents  
-2. **Plan** — editable outline; optional deep research for up-to-date context  
-3. **Generate** — parallel HTML slides with templates and AI-adaptive layouts  
-4. **Refine** — sidebar AI chat editing, image swap, visual references  
-5. **Deliver** — multi-format export, or a public share link (with narration and subtitles)
-
-**Local default:** SQLite + in-memory cache—one command to try, no PostgreSQL / Valkey required.  
-**Production recommended:** `docker compose` with Web + Worker + PostgreSQL + Valkey + RustFS + PPTX renderer.
-
----
-
-## Features
-
-### Multi-AI providers
-
-- OpenAI GPT, Anthropic Claude, Google Gemini, Azure OpenAI  
-- OpenAI-compatible endpoints (DeepSeek, Moonshot, Qwen, …)  
-- Ollama local models; per-role routing (outline / slides / editor / template / speech) for cost control  
-
-### Files & deep research
-
-- Formats: PDF / Word / Excel / PowerPoint / Markdown / TXT / images (`.pdf`, `.docx`, `.xlsx`, `.pptx`, `.md`, `.txt`, `.jpg`, `.jpeg`, `.png`)  
-- Word / Excel / PowerPoint are parsed with MarkItDown and need editable text: picture-only slides carry no text, so convert them to PDF or add text in the original file; legacy `.doc` / `.xls` / `.ppt` binary formats are not supported  
-- High-quality parsing via MinerU + MarkItDown  
-- Multi-engine retrieval with Tavily + SearXNG and web summarization  
-
-### Smart images
-
-- Three sources: local gallery / Pixabay & Unsplash / DALL·E, SiliconFlow, Pollinations, OpenAI, Gemini  
-- AI matching; automatic resize, format conversion, quality tuning  
-- Image service is **off by default** (`ENABLE_IMAGE_SERVICE`)  
-
-### Templates & projects
-
-- Global master template + scenario templates (general / tourism / education, …)  
-- Extract layout from uploaded reference PPTX; project-level AI-adaptive templates  
-- Four-stage workflow: requirements → outline → task tracking → PPT generation  
-- Stage restart/resume, visual outline editor, one-click public sharing  
-
-### Quick mode template packages
-
-- A package contains layouts for covers, agendas, content, images, summaries, and more. Content generated by AI is matched to SVG components and bound to their slots.
-- Add a built-in package, import a package file, create one from PPTX, or generate one with AI. PPTX import offers visual reconstruction and original-background preservation.
-- Edit package names and descriptions; add, duplicate, reorder, or delete pages. The workspace supports AI edits to individual pages and multiple rounds of whole-package editing with streamed replies.
-- Publish validated drafts; projects keep the selected version. Editing a published package creates a new draft while existing projects retain their original version.
-- Edit structured content, switch layouts, replace images, and lock pages. Layout decisions support Jev / TypeSafe or an OpenAI-compatible endpoint, as well as existing models or rules.
-
-See [Quick mode & template packages](#5-quick-mode--template-packages) below and the [template package documentation](src/landppt/services/template_package/README.md) for workflow details and limitations.
-
-### Platform & ops
-
-- Single-container Docker or multi-service Compose; async jobs (PDF / PPTX / narration video)  
-- Local accounts, GitHub / Linux Do OAuth, email verification, registration rate limits  
-- Optional credits, SMTP / Resend, Cloudflare Turnstile  
-- CI/CD publishes both application and PPTX renderer images. Helm configures shared storage and renderer network isolation; a full Argo CD sync migrates the database before application rollout.
-
----
 
 ## Screenshots
 
-### Product homepage
-
-![LandPPT product homepage](assets/screenshots/home.png)
-
-### Dashboard & project creation
-
-![Topic input and recent projects on the dashboard](assets/screenshots/dashboard.png)
-
-### Slide editor & AI assistant
-
-![Slide editing workspace and AI assistant: Ancient Rome deck](assets/screenshots/editor.png)
-
-![Slide editing workspace and AI assistant: jacket history deck](assets/screenshots/editor-2.png)
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/home.png" alt="Landing Page" />
+      <br /><sub>Landing Page</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/dashboard.png" alt="Home Dashboard & Recent Projects" />
+      <br /><sub>Home Dashboard & Recent Projects</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/editor.png" alt="Slide Editor: Ancient Rome" />
+      <br /><sub>Slide Editor & AI Assistant (Example 1)</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/editor-2.png" alt="Slide Editor: Jacket Theme" />
+      <br /><sub>Slide Editor & AI Assistant (Example 2)</sub>
+    </td>
+  </tr>
+</table>
 
 <details>
-<summary><b>More feature examples (speech)</b></summary>
+<summary>More examples (Speech Script / Export)</summary>
 
-#### Speech script
-
-![Speech script](https://img.pub/p/c53b752e0a6833c0ee87.png)
+<p align="center">
+  <img src="https://img.pub/p/c53b752e0a6833c0ee87.png" alt="Speech Script Example" />
+  <br /><sub>Speech Script Generation</sub>
+</p>
+<p align="center">
+  <img src="https://img.pub/p/62694101810bfa472db9.png" alt="Export Example" />
+  <br /><sub>Export Result</sub>
+</p>
 
 </details>
 
----
+## Features
 
-## Dependencies & Scope
+- **Document Parsing & Deep Research**: Supports `.pdf`, `.docx`, `.xlsx`, `.pptx`, `.md`, `.txt`, `.jpg`, `.jpeg`, and `.png` (Office files are parsed via MarkItDown and require editable text; legacy `.doc` / `.xls` / `.ppt` are not supported). Integrates Tavily and SearXNG for web retrieval and summarization.
+- **Dual Generation Modes**:
+  - *Standard Mode (HTML)*: Requirements → editable outline → task tracking → parallel HTML slide generation, with global master templates, scenario templates, and sidebar AI editing.
+  - *Quick Mode (SVG Template Packages)*: Generates structured content matched to reusable SVG template layouts. Supports built-in packages, package import, AI creation, and `.pptx` / `.potx` / `.ppsx` import (*visual replica* or *preserve original background*, up to 50 MB / 40 slides per import). See [Template Package Docs](src/landppt/services/template_package/README.md).
+- **Multi-Provider & Role-Based Routing**: Supports OpenAI, Anthropic Claude, Google Gemini, Azure OpenAI, Ollama, and OpenAI-compatible endpoints (DeepSeek, Moonshot, Qwen, etc.). Assign different models per role (outline, slides, editing, templates, speech scripts).
+- **Image Sources**: Combines local gallery, Pixabay / Unsplash, and AI generation (OpenAI DALL·E, Gemini, SiliconFlow, Pollinations). Disabled by default (`ENABLE_IMAGE_SERVICE=true` to enable).
+- **Scripts, Narration & Video**: Generates speech scripts (DOCX / Markdown / speaker notes), per-slide audio via Edge-TTS, Fish Audio, or ComfyUI Qwen3-TD, and 1080p (30/60fps) MP4 videos with optional subtitles via `ffmpeg`. Public share links support narration audio and subtitles.
+- **Auth & Multi-Tenant Runtime**: Username/email login, GitHub / Linux Do OAuth, email verification, registration rate limiting, Cloudflare Turnstile, and optional credits. PDF, PPTX, and video exports run asynchronously via a background Worker.
+- **Automation Interfaces**: Built-in Streamable HTTP MCP server, OpenAI-compatible endpoints (`/v1/chat/completions`, `/v1/completions`, `/v1/models`), and API-key-authenticated REST APIs.
 
-Separate **minimum runnable** from **full feature set** so you are not surprised after first boot.
+### PPTX & Other Export Formats
 
-| Capability | Dependency | Notes |
-|------------|------------|--------|
-| Core generation (outline / HTML PPT) | At least one AI provider key | **Required** |
-| Local models | Ollama, etc. | Optional offline inference |
-| Deep research | `TAVILY_API_KEY` or SearXNG | Optional |
-| Web / AI images | Gallery or image-gen keys + `ENABLE_IMAGE_SERVICE=true` | Optional (off by default) |
-| Create template packages from PPTX | Separate LibreOffice renderer + template generation model | Included in Compose; visual reconstruction needs an image-capable model |
-| Editable PPTX | None (converted in the browser) | Built in; client export for HTML slides, native objects or vector for SVG slides |
-| Image-based PPTX | None | Higher visual fidelity; in-slide elements usually not editable |
-| Standard PPTX (legacy) | `APRYSE_LICENSE_KEY` (commercial) | Optional, off by default |
-| Narration video | `ffmpeg`; optional ComfyUI TTS | Optional |
-| Multi-user / background jobs | PostgreSQL + Valkey + RustFS + Worker | Prefer Compose |
+Alongside PDF, HTML, images, DOCX, and Markdown, LandPPT provides five PPTX export modes:
 
-> **Production security**  
-> - Change `SECRET_KEY` and admin password; do not ship default `admin` / `admin123`  
-> - Production compose disables admin bootstrap by default—enable explicitly on first deploy only  
-> - Use strong random `LANDPPT_API_KEY` / `LANDPPT_API_KEYS`  
-> - Never commit real secrets to Git  
-
----
+| Export Mode | Slide Type | Characteristics | Extra Dependency |
+| :--- | :--- | :--- | :--- |
+| Client-side PPTX (Beta) | HTML | Converted in browser; text and supported shapes remain editable | None |
+| SVG Native-Object PPTX | SVG | Converts text and shapes into native PowerPoint objects | None |
+| SVG Vector-Fidelity PPTX | SVG | One full SVG layer per slide for higher visual fidelity | None |
+| Image-based PPTX | All | Server-side screenshots; best layout fidelity, non-editable elements | None |
+| Standard PPTX (legacy) | HTML | Shown only when enabled by an admin with a license | `APRYSE_LICENSE_KEY` |
 
 ## Quick Start
 
-### System requirements
+### Prerequisites
 
-- Python 3.11+  
-- SQLite 3 (local default)  
-- ffmpeg (for narration video export)  
-- Docker (optional)  
+- Python 3.11+ (local source install)
+- Node.js 22.12+ (building frontend assets from source)
+- SQLite 3 (local default; no external DB required)
+- `ffmpeg` (required for narrated video export)
+- Docker & Docker Compose (optional)
 
-### Database migrations
-
-- Pending migrations run automatically on startup; disable with `LANDPPT_AUTO_MIGRATE_ON_STARTUP=false`  
-- Local default is SQLite; set `DATABASE_URL` only when you want PostgreSQL or another external DB  
-- For multi-node shared databases, disable auto-migrate and run a one-off migration job  
-
-Upgrading to template packages requires migration `019`, which adds the template type column and package tables while preserving existing templates. Creating tables alone does not update columns in existing tables. If startup migration is disabled, run this before starting the new version:
-
-```bash
-uv run python -m landppt.cli migrate
-# For an existing Compose deployment:
-# docker compose exec landppt python -m landppt.cli migrate
-```
-
-The bundled Argo CD configuration prepares database dependencies and configuration, runs a migration Job, and then rolls out Web / Worker only after success. Use a full application sync. See the [deployment guide](deploy/README.md#helm-and-argo-cd) for migration troubleshooting and Helm settings.
-
-### Option 1: uv (recommended for local)
+### Option 1: Local with `uv`
 
 ```bash
 git clone https://github.com/sligter/LandPPT.git
 cd LandPPT
 
-# Install uv if needed
-# Windows (PowerShell)
-powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
-# macOS / Linux
-curl -LsSf https://astral.sh/uv/install.sh | sh
-
-# Build Ant Design browser assets first (Node.js 22.12+)
+# Build Ant Design frontend assets
 npm ci --prefix frontend
 npm run build --prefix frontend
 
+# Install Python dependencies
 uv sync --extra dev
-cp .env.example .env
-# Edit .env — configure at least one AI API key
 
-# Defaults to :8000 with SQLite + memory cache
+# Create config (set at least one AI provider API key)
+cp .env.example .env
+
+# Start server (defaults to http://localhost:8000, SQLite + memory cache)
 uv run python run.py
 ```
 
-### Option 2: pip
+<details>
+<summary>Install with pip (without uv)</summary>
 
 ```bash
 git clone https://github.com/sligter/LandPPT.git
@@ -236,14 +128,34 @@ npm ci --prefix frontend
 npm run build --prefix frontend
 pip install -e .
 cp .env.example .env
-# Edit .env with AI API keys
-
 python run.py
 ```
 
-### Option 3: Docker single container
+</details>
+
+### Option 2: Docker Compose (Recommended for Production)
+
+`docker-compose.yml` starts `landppt` (Web), `worker`, PostgreSQL, Valkey, RustFS (with auto-bucket `rustfs-init`), and `pptx-renderer`:
 
 ```bash
+cp .env.example .env
+# Before starting in production, set at least: AI API Key, SECRET_KEY, POSTGRES_PASSWORD
+
+docker compose up -d
+docker compose logs -f landppt
+```
+
+- Web UI: `http://localhost:8000` (override with `LANDPPT_PORT`)
+- API Docs: `http://localhost:8000/docs`
+- Health Check: `http://localhost:8000/health`
+- RustFS Console: `http://localhost:9001` (still accepts legacy `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD`)
+
+> Production Compose disables automatic admin bootstrapping by default. For initial setup, set `LANDPPT_BOOTSTRAP_ADMIN_ENABLED=true` with your chosen credentials, then change the password or disable it afterward.
+
+### Option 3: Single Docker Container
+
+```bash
+# Prepare .env in the current directory first (at least one AI API key)
 docker pull bradleylzh/landppt:latest
 
 docker run -d \
@@ -256,320 +168,196 @@ docker run -d \
   -v landppt_cache:/app/temp \
   -v landppt_lib:/app/lib \
   bradleylzh/landppt:latest
-
-docker logs -f landppt
 ```
 
-> Create and configure `.env` (at least one AI API key) before running.
+### Option 4: Railway One-Click Deploy
 
-### Option 4: Docker Compose (recommended for production)
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/landppt-ai-presentations)
 
-Bundled `docker-compose.yml` starts **landppt (Web) + worker + PostgreSQL + Valkey + RustFS + pptx-renderer** (`rustfs-init` creates the bucket). Prefer plain `python run.py` for a lightweight local trial.
+Deploys the official `bradleylzh/landppt` image with PostgreSQL in single-node mode and persists files in `/app/data`. Random `SECRET_KEY` and admin password (`LANDPPT_BOOTSTRAP_ADMIN_PASSWORD`) are generated on deploy.
+
+<details>
+<summary>Development hot reload, frontend dev, and UI regression tests</summary>
 
 ```bash
 cp .env.example .env
-# At minimum: AI keys, SECRET_KEY, POSTGRES_PASSWORD
-
-docker compose up -d
-docker compose logs -f landppt
-```
-
-- App: `http://localhost:8000` (override with `LANDPPT_PORT`)  
-- RustFS console: `http://localhost:9001` (old `MINIO_ROOT_USER`/`MINIO_ROOT_PASSWORD` in `.env` still work)  
-- Production disables admin auto-bootstrap by default; set `LANDPPT_BOOTSTRAP_ADMIN_ENABLED=true` and admin credentials for first deploy  
-- Default image `bradleylzh/landppt:latest`; override with `LANDPPT_IMAGE`  
-- Override the PPTX renderer with `LANDPPT_PPTX_RENDERER_IMAGE`; see the [deployment guide](deploy/README.md) for matching image tags and Helm/Argo CD settings.
-
-Web, Worker, and the renderer exchange PPTX rendering jobs through a shared directory; the renderer needs no HTTP port. Production Compose uses published images, while development Compose builds the renderer locally. Source or single-container installations need the [standalone renderer](docker-compose-pptx-renderer.yaml), with `LANDPPT_PPTX_RENDER_SPOOL` pointing to the same directory and matching directory permissions and container users.
-
-### Option 5: Development (hot reload)
-
-```bash
-cp .env.example .env
-
-# Source mounts need locally built browser assets (Node.js 22.12+)
 npm ci --prefix frontend
 npm run build --prefix frontend
 docker compose -f docker-compose-dev.yaml up -d --build
-docker compose -f docker-compose-dev.yaml logs -f landppt
 ```
 
-Builds from the local Dockerfile, mounts sources, enables hot reload; bootstraps `admin` / `admin123` by default.
-
-Ant Design source lives in `frontend/`; Vite builds into `src/landppt/web/static/antd/`. Use `npm run dev --prefix frontend` to watch and rebuild, then refresh the browser. Generated assets, dependencies, and screenshots are git-ignored. Docker compiles assets in a separate build stage and does not require Node.js at runtime. Build the frontend before publishing Python wheel/sdist packages so they contain the compiled assets.
-
-Browser regressions use isolated API data and do not modify real projects, accounts, or credits. Build the assets and install Chromium before running:
+- The dev stack mounts local source with hot reload and bootstraps `admin` / `admin123` (local testing only).
+- Frontend source lives in `frontend/` and builds into `src/landppt/web/static/antd/`. Run `npm run dev --prefix frontend` for watch builds.
+- Install Chromium before running the isolated UI regression suite:
 
 ```bash
 uv run --extra dev python -m playwright install chromium
 uv run --extra dev pytest tests/test_app_ui.py tests/test_antd_ui.py tests/test_antd_projects_ui.py tests/test_antd_account_ui.py tests/test_antd_admin_ui.py tests/test_antd_admin_management_ui.py tests/test_antd_community_ui.py tests/test_antd_images_ui.py tests/test_antd_templates_ui.py tests/test_antd_creation_research_ui.py tests/test_antd_home_generator_ui.py tests/test_antd_presentation_ui.py tests/test_antd_todo_ui.py tests/test_antd_editor_ui.py tests/test_antd_remaining_ui.py tests/test_template_package_workspace_ui.py -q
 ```
 
-### Option 6: Deploy on Railway
+</details>
 
-[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/landppt-ai-presentations)
+### Database Migrations
 
-One-click deploy of the official `bradleylzh/landppt` image with PostgreSQL (single-node mode, generated files kept on a persistent `/app/data` volume). A random `SECRET_KEY` and admin password (service variable `LANDPPT_BOOTSTRAP_ADMIN_PASSWORD`) are generated per deployment; log in and add your AI provider in the AI settings.
+Migrations run automatically on startup by default (disable with `LANDPPT_AUTO_MIGRATE_ON_STARTUP=false`). For multi-node deployments sharing one database or when upgrading to template packages (migration `019`, which adds `template_kind` to existing templates and creates package version tables), run migrations explicitly before starting the new version:
 
----
+```bash
+uv run python -m landppt.cli migrate
+# Compose:
+# docker compose exec landppt python -m landppt.cli migrate
+```
 
-## Usage Guide
-
-### 1. Access the service
-
-| Entry | URL |
-|-------|-----|
-| Web UI | http://localhost:8000 |
-| API docs | http://localhost:8000/docs |
-| Health | http://localhost:8000/health |
-
-Local/dev often bootstraps `admin` / `admin123` via `LANDPPT_BOOTSTRAP_ADMIN_*`. **Always change or disable this in production.**
-
-### 2. Configure AI providers
-
-In the settings UI or `.env`:
-
-- OpenAI API key (also works with DeepSeek, Moonshot, Qwen, and other OpenAI-compatible APIs)  
-- Anthropic / Google API keys  
-- Or local Ollama  
-
-### 3. Create a PPT project
-
-1. **Requirements** — topic, audience, page range, scenario template  
-2. **Outline** — structured outline with visual editing  
-3. **Research** (optional) — deep research for fresh context  
-4. **Images** (optional) — local / web / AI generation  
-5. **Generate** — HTML presentation from the outline  
-
-### 4. Edit & export
-
-- Sidebar AI chat for content and style; upload images as visual references  
-- Speech scripts (DOCX / Markdown / PPT notes)  
-- Per-slide narration: Edge-TTS or ComfyUI Qwen3-TD (reference audio supported)  
-- Narrated MP4 (1080p, 30/60fps, optional subtitles)  
-- Export PDF, HTML, **editable PPTX** (converted in the browser), **image-based PPTX**, scripts, etc.  
-- One-click public share (share page plays narration and subtitles)  
-
-### 5. Quick mode & template packages
-
-1. Open the template management page and select the template packages tab, or visit `/global-master-templates?tab=packages`.
-2. Add a built-in package, import an existing package, create one from PPTX, or generate a draft with AI.
-3. Preview the draft, edit its name and description, adjust pages, or ask AI to edit individual pages or the whole package. Publish after validation succeeds.
-4. Create a project and confirm its outline. On the template selection page, choose quick mode and a published version, configure images and the image budget, then generate with that package.
-5. Use “Content & Layout” in the editor to change text, switch components, or replace images, then use the existing export and sharing options.
-
-Visual reconstruction uses AI to rebuild editable layouts from slide images and may adjust crowded content or simplify decorations. Background preservation keeps complex graphics as fixed backgrounds and replaces only confirmed content slots. Both modes depend on extractable editable text and do not guarantee complete OCR for scanned images or embedded charts. Supported files: `.pptx` / `.potx` / `.ppsx`, up to 50 MB and 40 selected slides per import.
-
-### 6. Automation APIs
-
-- API-key auth for CI, scripts, n8n, custom backends  
-- OpenAI-compatible: `/v1/chat/completions`, `/v1/completions`, `/v1/models`  
-- Project-level export / share / speech endpoints for non-browser flows  
-
-#### Connect an MCP agent
-
-Start the updated source with `uv run python run.py`, or rebuild the development stack with `docker compose -f docker-compose-dev.yaml up -d --build`. Restarting a source-mounted container alone will not install the MCP dependency.
-
-Copy the URL and header name from [Profile → MCP configuration](http://localhost:8000/auth/profile#mcp). Create a personal LandPPT key under [Profile → API Key](http://localhost:8000/auth/profile#apikeys) and copy the MCP header value, which already includes the `Bearer ` prefix. In your agent, add **LandPPT** as a Streamable HTTP server at `http://127.0.0.1:8000/mcp`. Set the header `Authorization: Bearer <personal key>` or `X-API-Key: <personal key>`. Use a dedicated non-admin account; keys inherit account permissions and usage charges. Cookies and model provider keys cannot authenticate MCP.
-
-Try “List my three most recent LandPPT projects without changing anything.” For a new presentation use `landppt_create_project`, then `landppt_generate` for `outline` and `free_template`. Review the template, call `landppt_confirm_template`, then generate `slides`. Poll `landppt_get_task` after each stage and after `landppt_export` (PDF or standard PPTX). Downloads require authentication. Check existing tasks before retrying billable work.
-
-Use `landppt_search`, `landppt_describe` and `landppt_call` for additional operations such as template packages, editing, narration and video exports. Pass path parameters separately. For small uploads, each `files` entry has `field`, `filename` and `content_base64` (4 MiB total request limit). Obtain user approval before setting `confirm=true` for deletion, version restoration or public sharing. Credential management, system configuration, database maintenance and browser-only vector exports are outside the MCP catalog.
-
-Narrated MP4 export and starting unattended runs still require admin privileges.
-
-Loopback refers to the agent's machine. For remote access, serve HTTPS, set `LANDPPT_MCP_HOSTS=ppt.example.com` (comma-separated, include nonstandard ports), preserve the Host, protocol and auth headers through the proxy, restart, and use `https://ppt.example.com/mcp`. To disable MCP, set `LANDPPT_ENABLE_MCP=false` and restart.
-
-The Helm chart disables MCP by default. To enable it, set `LANDPPT_ENABLE_MCP: "true"` and configure `LANDPPT_MCP_HOSTS` under `app.env`.
-
----
+See [deploy/README.md](deploy/README.md#helm-and-argo-cd) for Helm and Argo CD shared storage, renderer isolation, and migration Job configuration.
 
 ## Configuration
 
-Full list: [`.env.example`](.env.example). Advanced options: `src/landppt/core/config.py`. Below is **minimum runnable** + **production must-change** only.
+See [`.env.example`](.env.example) for all variables and `src/landppt/core/config.py` for definitions.
 
-### Minimum (local)
+### Minimal (Local)
 
-```bash
-# At least one AI provider
+```env
 DEFAULT_AI_PROVIDER=openai
 OPENAI_API_KEY=your_openai_api_key_here
-# or ANTHROPIC_API_KEY / GOOGLE_API_KEY / local Ollama
+# Or use ANTHROPIC_API_KEY / GOOGLE_API_KEY / local Ollama
 
 HOST=0.0.0.0
 PORT=8000
-
-# Local defaults (optional to set)
-# DATABASE_URL=sqlite:///./landppt.db
-# CACHE_BACKEND=memory
 ```
 
-### Production must-change
+### Required for Production
 
-```bash
+```env
 SECRET_KEY=replace-with-long-random-string
-POSTGRES_PASSWORD=replace-with-strong-password   # Compose production stack
+POSTGRES_PASSWORD=replace-with-strong-password
 
-LANDPPT_BOOTSTRAP_ADMIN_ENABLED=false            # or true + custom credentials
-# LANDPPT_BOOTSTRAP_ADMIN_USERNAME=...
-# LANDPPT_BOOTSTRAP_ADMIN_PASSWORD=...
+LANDPPT_BOOTSTRAP_ADMIN_ENABLED=false
+# Enable temporarily for initial deployment with custom credentials:
+# LANDPPT_BOOTSTRAP_ADMIN_USERNAME=
+# LANDPPT_BOOTSTRAP_ADMIN_PASSWORD=
 
 LANDPPT_API_KEY=replace-with-strong-random-key
-# or multi-key: LANDPPT_API_KEYS=admin:prod-key,robot:n8n-key
+# Multiple keys: LANDPPT_API_KEYS=admin:prod-key,robot:n8n-key
 
-# Production storage example
+# Production database and cache
 # DATABASE_URL=postgresql://landppt:password@localhost:5432/landppt
 # CACHE_BACKEND=valkey
 # VALKEY_URL=valkey://localhost:6379
 ```
 
-### Enable as needed
+### Common Optional Settings
 
-```bash
-# Per-role model routing (cost control)
+```env
+# Role-based model routing
 OUTLINE_MODEL_NAME=gpt-4o-mini
 SLIDE_GENERATION_MODEL_NAME=gpt-4o
 SPEECH_SCRIPT_MODEL_NAME=gpt-4o-mini
 
 # Deep research
-TAVILY_API_KEY=...
+TAVILY_API_KEY=
 # SEARXNG_HOST=http://localhost:8888
 # RESEARCH_PROVIDER=tavily   # tavily | searxng | both
 
-# Image service (off by default)
+# Image service (disabled by default)
 ENABLE_IMAGE_SERVICE=true
-PIXABAY_API_KEY=...
-UNSPLASH_ACCESS_KEY=...
-SILICONFLOW_API_KEY=...
+PIXABAY_API_KEY=
+UNSPLASH_ACCESS_KEY=
+SILICONFLOW_API_KEY=
 
-# Optional: legacy standard PPTX export (commercial; not needed for editable PPTX)
-# APRYSE_LICENSE_KEY=...
-
-# Optional ComfyUI TTS
+# TTS narration (optional)
+# FISH_AUDIO_API_KEY=
+# FISH_AUDIO_MODEL_ID=s2.1-pro-free
+# FISH_AUDIO_REFERENCE_ID=
 # COMFYUI_BASE_URL=http://127.0.0.1:8188
 # COMFYUI_TTS_WORKFLOW_PATH=tests/Qwen3-TD-TTS.json
 
-# Registration / OAuth / email / credits / Turnstile
+# Auth / OAuth / Credits / Legacy PPTX export
 # ENABLE_USER_REGISTRATION=true
 # GITHUB_OAUTH_ENABLED=false
 # ENABLE_CREDITS_SYSTEM=false
+# APRYSE_LICENSE_KEY=
 ```
 
-**Notes:**
+## Dependencies & Scope
 
-- **Editable PPTX** is converted in the browser and needs no setup. **Image-based PPTX** (`/api/projects/{project_id}/export/pptx-images`) uses server screenshots; better for complex CSS/icons. The legacy Apryse standard export appears only when enabled with `APRYSE_LICENSE_KEY`.  
-- If images still point at `localhost` behind a reverse proxy, set **BASE_URL** in Web “Application Configuration”. See [docs/base_url_configuration.md](docs/base_url_configuration.md).  
-- Narration video requires `ffmpeg` on the host/container.  
+| Capability | Required Dependency | Notes |
+| :--- | :--- | :--- |
+| Basic generation (outline / HTML PPT) | At least one AI provider key | Local Ollama works offline |
+| Deep research | `TAVILY_API_KEY` or SearXNG | Optional |
+| Web / AI images | `ENABLE_IMAGE_SERVICE=true` + provider key | Disabled by default |
+| Template packages from PPTX | LibreOffice `pptx-renderer` + template model | Included in Compose; visual replica requires vision input |
+| Narrated video export (MP4) | `ffmpeg` | Optional ComfyUI / Fish Audio TTS |
+| Legacy Standard PPTX export | `APRYSE_LICENSE_KEY` (commercial license) | Disabled by default; not needed for client-side export |
+| Production multi-user & async jobs | PostgreSQL + Valkey + RustFS + Worker | Recommended via `docker-compose.yml` |
 
----
+## MCP & Automation
+
+After signing in, create a key under `Profile → API Keys` (`/auth/profile#apikeys`), then copy the `Bearer ` header value from `Profile → MCP Config` (`/auth/profile#mcp`). Add it to any Streamable HTTP MCP client:
+
+| Field | Value |
+| :--- | :--- |
+| Server Name | `LandPPT` |
+| Type | Streamable HTTP (connect via URL) |
+| URL | `http://127.0.0.1:8000/mcp` |
+| Header | `Authorization: Bearer <API Key>` (or `X-API-Key: <API Key>`) |
+
+Key tools and behavior:
+
+- **Generation flow**: `landppt_create_project` → `landppt_generate` (`outline`, `free_template`, `slides`; skip `free_template` when using a template package) → `landppt_confirm_template` → `landppt_get_task`.
+- **Export & discovery**: `landppt_export` starts exports and returns authenticated download links; `landppt_search` / `landppt_describe` / `landppt_call` expose editing, images, scripts, TTS, and more (4 MiB MCP request limit; use web/REST for large uploads).
+- **Permissions & safety**: Keys inherit account permissions (MP4 video export and unattended pipelines require admin rights). Destructive or public actions (delete project, restore version, create public share link) require `confirm=true`.
+- **Remote hosts & Helm**: Only localhost hosts are allowed by default. For remote access, serve over HTTPS and set `LANDPPT_MCP_HOSTS=ppt.example.com` (comma-separated; include non-standard ports). Set `LANDPPT_ENABLE_MCP=false` to disable MCP; Helm disables MCP by default.
+
+## Project Structure
+
+```text
+LandPPT/
+├── src/
+│   ├── landppt/          # FastAPI app (api / web / services / database / core)
+│   └── summeryanyfile/   # Document parsing & summarization workflows
+├── frontend/             # Ant Design + Vite frontend source
+├── assets/screenshots/   # README preview screenshots
+├── deploy/               # Deployment notes & ops configs
+├── helm/                 # Helm chart
+├── docs/                 # Feature-specific configuration docs
+├── tests/                # Unit & UI regression tests
+├── docker-compose.yml    # Production stack (Web + Worker + PG + Valkey + RustFS + Renderer)
+└── docker-compose-dev.yaml
+```
 
 ## FAQ
 
-### Q: Which AI models are supported?
+**Image URLs still point to `localhost:8000` behind a reverse proxy?**  
+Open `https://your-domain.com/ai-config`, set `BASE_URL` under Application Config to your public domain, and save. See [docs/base_url_configuration.md](docs/base_url_configuration.md).
 
-OpenAI GPT (and compatible APIs), Anthropic Claude, Google Gemini, Azure OpenAI, Ollama local models, and more. Switch providers in the config UI.
+**Template list or template-package endpoints return 500 after upgrading?**  
+Check application and migration Job logs to confirm migration `019` has completed. If not, run it manually as shown in [Database Migrations](#database-migrations).
 
-### Q: How do I enable images?
+**Does Quick Mode require a separate Jev setup?**  
+No. Layout selection works with your existing AI model or built-in rules. To use a dedicated decision model, configure protocol, endpoint URL, model, and key under System Config → Decision Model Config.
 
-Set `ENABLE_IMAGE_SERVICE=true` and configure:
+**How do I enable PPTX template-package rendering for source or single-container installs?**  
+Run [docker-compose-pptx-renderer.yaml](docker-compose-pptx-renderer.yaml) separately, point `LANDPPT_PPTX_RENDER_SPOOL` at the same shared directory, and align container user permissions. The renderer exposes no HTTP port.
 
-- Pixabay: `PIXABAY_API_KEY`  
-- Unsplash: `UNSPLASH_ACCESS_KEY`  
-- AI generation: `SILICONFLOW_API_KEY` or `POLLINATIONS_API_KEY`, etc.  
+**How do I configure Fish Audio narration?**  
+Enter your API key under Generation Parameters → TTS → Fish Audio, then select Fish Audio in the editor narration tool or unattended settings (default model `s2.1-pro-free`; voice ID is optional).
 
-### Q: Image links break behind Nginx/Apache?
+## Contributing & Sponsorship
 
-Without a correct `BASE_URL`, links may still use `localhost:8000`.
+Bug reports and pull requests are welcome via [Issues](https://github.com/sligter/LandPPT/issues). Follow Conventional Commits (e.g., `feat(outline): ...` / `fix(web): ...`):
 
-1. Open `https://your-domain.com/ai-config`  
-2. Application Configuration → Base URL  
-3. Save  
+1. Fork the repository and create a branch (`git checkout -b feat/your-feature`)
+2. Make your changes and run the relevant `pytest` tests
+3. Open a Pull Request with verification commands (include screenshots for UI/template changes)
 
-### Q: How does research work?
-
-Configure `TAVILY_API_KEY` or a SearXNG instance, then enable research when creating a project.
-
-### Q: Fully local deployment?
-
-Yes—Docker or source install. Point inference at Ollama if you want no external LLM APIs (research / web images may still need network).
-
-### Q: Which PPTX export should I use?
-
-| Type | Slides | Notes |
-|------|------|------|
-| Client PPTX (Beta) | HTML | Converted in the browser; text and supported shapes stay editable |
-| SVG native-object PPTX | SVG | Text and shapes become PowerPoint objects |
-| SVG vector PPTX | SVG | One full SVG layer per slide; higher fidelity |
-| Image-based PPTX | All | Best fidelity for complex layouts; not editable |
-| Standard PPTX (legacy) | HTML | Admin must enable it and set `APRYSE_LICENSE_KEY` |
-
-### Q: Does quick mode require Jev?
-
-No. Quick mode still uses your configured AI model to write content; layout selection can use existing models or rules. To use a dedicated decision model, configure its protocol, full endpoint URL, model, and API key in the decision model settings, then test the connection.
-
-### Q: Template or package endpoints return 500 after an upgrade?
-
-Check application and migration Job logs, and confirm migration `019` has completed. Missing legacy schema fields such as `template_kind` break both ordinary template and package queries. Run the steps under [Database migrations](#database-migrations), then retry. Argo CD deployments require a full sync to execute migration hooks; see the [deployment guide](deploy/README.md#helm-and-argo-cd) for commands.
-
-### Q: Public share links?
-
-Use Share in the project editor, or `POST /api/projects/{project_id}/share/generate`. URL shape: `/share/{share_token}`. Disable via `share/disable`.
-
-### Q: Production vs development Compose?
-
-- **Production:** `docker compose up -d` (prebuilt images + Web/Worker/Postgres/Valkey/RustFS/PPTX renderer)
-- **Development:** `docker compose -f docker-compose-dev.yaml up -d --build` (local build + hot reload)  
-
-### Q: Narration providers?
-
-Edge-TTS by default; optional ComfyUI Qwen3-TD with reference-audio upload.
-
-### Q: Does parallel generation hurt quality?
-
-No. Parallelism only changes scheduling; per-slide quality is unchanged. Providers may still rate-limit concurrency.
-
----
-
-## Contributing
-
-Issues, PRs, and docs improvements are welcome.
-
-1. Fork the repo  
-2. Branch: `git checkout -b feature/AmazingFeature`  
-3. Commit: `git commit -m 'Add some AmazingFeature'`  
-4. Push and open a Pull Request  
-
-Bugs & ideas: [Issues](https://github.com/sligter/LandPPT/issues)
-
----
+For sponsorship inquiries, email [ai@yydsapp.com](mailto:ai@yydsapp.com) or reach out in [Discussions](https://github.com/sligter/LandPPT/discussions).
 
 ## License
 
-Licensed under the [Apache License 2.0](LICENSE).
+Licensed under the [Apache License 2.0](LICENSE). Optional Apryse standard PPTX export is governed by its own commercial license terms; confirm compliance before enabling it.
 
-> The optional Apryse standard PPTX export has its own license terms—ensure compliance before enabling it.
-
----
-
-## Star History
+<details>
+<summary>Star History</summary>
 
 [![Star History Chart](https://api.star-history.com/svg?repos=sligter/LandPPT&type=Date)](https://www.star-history.com/#sligter/LandPPT&Date)
 
----
-
-## Contact
-
-- **Homepage**: https://github.com/sligter/LandPPT  
-- **Issues**: https://github.com/sligter/LandPPT/issues  
-- **Discussions**: https://github.com/sligter/LandPPT/discussions  
-- **Email**: [ai@yydsapp.com](mailto:ai@yydsapp.com)  
-
----
-
-<div align="center">
-
-**If this project helps you, please give it a :star:!**
-
-Made with :heart: by the LandPPT Team
-
-</div>
+</details>
