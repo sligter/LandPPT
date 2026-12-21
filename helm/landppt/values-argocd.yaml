@@ -12,7 +12,7 @@ image:
   # Initial value keeps the current in-cluster local image working.
   # GitHub Actions will update this to ghcr.io/<owner>/landppt on the next source change.
   repository: "ghcr.io/sligter/landppt"
-  tag: "git-f45f6b0bd87d2cc82ef0b7a4ecaca6e808cf013e"
+  tag: "git-2e0d63cea4961a77e40ecca8f984008781c3d91c"
   pullPolicy: "IfNotPresent"
 
 pptxRenderer:
@@ -20,7 +20,7 @@ pptxRenderer:
   image:
     repository: "ghcr.io/sligter/landppt-pptx-renderer"
     # Bootstrap until CI publishes the first renderer and pins both git tags.
-    tag: "git-f45f6b0bd87d2cc82ef0b7a4ecaca6e808cf013e"
+    tag: "git-2e0d63cea4961a77e40ecca8f984008781c3d91c"
     pullPolicy: "IfNotPresent"
   spool:
     # This cluster uses single-node local-path storage.
