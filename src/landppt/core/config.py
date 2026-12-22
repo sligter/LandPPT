@@ -120,8 +120,14 @@ class AIConfig(BaseSettings):
     keenable_max_results: int = Field(default=10, env="KEENABLE_MAX_RESULTS")
     keenable_timeout: int = Field(default=20, env="KEENABLE_TIMEOUT")
 
+    # SearchApi web search (opt-in via RESEARCH_PROVIDER=searchapi; API key required)
+    searchapi_api_key: Optional[str] = Field(default=None, env="SEARCHAPI_API_KEY")
+    searchapi_max_results: int = Field(default=10, env="SEARCHAPI_MAX_RESULTS")
+    searchapi_timeout: int = Field(default=20, env="SEARCHAPI_TIMEOUT")
+    searchapi_resolve_links: bool = Field(default=True, env="SEARCHAPI_RESOLVE_LINKS")
+
     # Research Configuration
-    research_provider: str = Field(default="tavily", env="RESEARCH_PROVIDER")  # tavily, deepseek, searxng, both, keenable
+    research_provider: str = Field(default="tavily", env="RESEARCH_PROVIDER")  # tavily, deepseek, searxng, both, keenable, searchapi
     research_enable_content_extraction: bool = Field(default=True, env="RESEARCH_ENABLE_CONTENT_EXTRACTION")
     research_max_content_length: int = Field(default=5000, env="RESEARCH_MAX_CONTENT_LENGTH")
     research_extraction_timeout: int = Field(default=30, env="RESEARCH_EXTRACTION_TIMEOUT")
@@ -569,6 +575,12 @@ def reload_ai_config():
     ai_config.keenable_api_key = os.environ.get('KEENABLE_API_KEY', ai_config.keenable_api_key)
     ai_config.keenable_max_results = int(os.environ.get('KEENABLE_MAX_RESULTS', str(ai_config.keenable_max_results)))
     ai_config.keenable_timeout = int(os.environ.get('KEENABLE_TIMEOUT', str(ai_config.keenable_timeout)))
+
+    # Update SearchApi configuration
+    ai_config.searchapi_api_key = os.environ.get('SEARCHAPI_API_KEY', ai_config.searchapi_api_key)
+    ai_config.searchapi_max_results = int(os.environ.get('SEARCHAPI_MAX_RESULTS', str(ai_config.searchapi_max_results)))
+    ai_config.searchapi_timeout = int(os.environ.get('SEARCHAPI_TIMEOUT', str(ai_config.searchapi_timeout)))
+    ai_config.searchapi_resolve_links = os.environ.get('SEARCHAPI_RESOLVE_LINKS', str(ai_config.searchapi_resolve_links)).lower() == 'true'
 
     # Update Research configuration
     ai_config.research_provider = os.environ.get('RESEARCH_PROVIDER', ai_config.research_provider)
