@@ -3,14 +3,16 @@ SearchApi web search provider for research functionality.
 
 Opt-in: only used when RESEARCH_PROVIDER=searchapi. Requires an API key.
 Each research query runs one Google search through SearchApi. Google serves some
-links as google.com/goto redirects; by default one extra batched call to the
-Google Resolve engine swaps them for the publisher URLs (SEARCHAPI_RESOLVE_LINKS=false
+links as google.com/goto redirects; by default extra batched calls to the
+Google Resolve engine swap them for the publisher URLs (SEARCHAPI_RESOLVE_LINKS=false
 keeps the redirects).
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 from typing import Any, Dict, List, Optional
 
 import aiohttp
@@ -27,7 +29,8 @@ _MAX_MESSAGE_LENGTH = 200
 # Google returns at most 10 organic results per page.
 _MAX_RESULTS = 10
 _NO_RESULTS_ERROR = "Google didn't return any results."
-_RESOLVE_TIMEOUT = 30
+# Total seconds one search may spend resolving redirects, resends included.
+_RESOLVE_BUDGET = 60
 # SearchApi validates `hl`; only research languages with a known Google code are sent.
 _GOOGLE_HL = {"zh": "zh-cn", "zh-cn": "zh-cn", "zh-hans": "zh-cn", "zh-tw": "zh-tw", "zh-hant": "zh-tw", "en": "en"}
 
@@ -156,46 +159,59 @@ class SearchApiContentProvider:
     async def _resolve_redirects(self, session: Any, headers: Dict[str, str], results: List[Dict[str, Any]]) -> None:
         """Swap google.com/goto redirects for publisher URLs, in place.
 
-        One batched Google Resolve call. A link it does not resolve, or any failure,
-        keeps the redirect: resolution never turns a successful search into an error.
+        One batched Google Resolve call per round. Links that are not ready yet are sent
+        again after the `retry_after` of the response, as the API asks. A link it does not
+        resolve, or any failure, keeps the redirect: resolution never turns a successful
+        search into an error.
         """
-        items = [
-            {"link_token": result["link_token"], "id": str(index)}
-            for index, result in enumerate(results)
-            if result.get("link_token")
-        ]
-        if not items:
-            return
-        try:
-            async with session.post(
-                SEARCH_URL,
-                params={"engine": "google_resolve"},
-                json={"results": items},
-                headers=headers,
-                timeout=aiohttp.ClientTimeout(total=_RESOLVE_TIMEOUT),
-            ) as resp:
-                if resp.status >= 400:
-                    logger.warning("SearchApi link resolution returned HTTP %s; keeping the redirects", resp.status)
-                    return
-                payload = await resp.json(content_type=None)
-        except (ValueError, aiohttp.ClientError, TimeoutError) as e:
-            logger.warning("SearchApi link resolution failed (%s); keeping the redirects", type(e).__name__)
-            return
-        entries = payload.get("results") if isinstance(payload, dict) else None
+        pending = {str(index): result["link_token"] for index, result in enumerate(results) if result.get("link_token")}
+        total = len(pending)
         resolved = 0
-        for entry in entries if isinstance(entries, list) else []:
-            # An entry that still carries its token was not resolved.
-            if not isinstance(entry, dict) or entry.get("link_token") or not isinstance(entry.get("link"), str):
-                continue
+        rounds_without_progress = 0
+        deadline = time.monotonic() + _RESOLVE_BUDGET
+        while pending and rounds_without_progress < 2:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
             try:
-                index = int(entry.get("id"))
-            except (TypeError, ValueError):
-                continue
-            if 0 <= index < len(results) and entry["link"].startswith(("http://", "https://")):
-                results[index]["url"] = entry["link"]
-                resolved += 1
-        if resolved < len(items):
-            logger.info("SearchApi resolved %d of %d redirect links; the rest keep the redirect", resolved, len(items))
+                async with session.post(
+                    SEARCH_URL,
+                    params={"engine": "google_resolve"},
+                    json={"results": [{"link_token": token, "id": row_id} for row_id, token in pending.items()]},
+                    headers=headers,
+                    timeout=aiohttp.ClientTimeout(total=remaining),
+                ) as resp:
+                    if resp.status >= 400:
+                        logger.warning("SearchApi link resolution returned HTTP %s; keeping the redirects", resp.status)
+                        break
+                    payload = await resp.json(content_type=None)
+            except (ValueError, aiohttp.ClientError, TimeoutError) as e:
+                logger.warning("SearchApi link resolution failed (%s); keeping the redirects", type(e).__name__)
+                break
+            entries = payload.get("results") if isinstance(payload, dict) else None
+            resolved_before = resolved
+            for entry in entries if isinstance(entries, list) else []:
+                row_id = entry.get("id") if isinstance(entry, dict) else None
+                if not isinstance(row_id, str) or row_id not in pending:
+                    continue
+                if entry.get("link_token"):
+                    # With an error it will never resolve; without one it is not ready yet.
+                    if entry.get("error"):
+                        del pending[row_id]
+                    continue
+                del pending[row_id]
+                link = entry.get("link")
+                if isinstance(link, str) and link.startswith(("http://", "https://")):
+                    results[int(row_id)]["url"] = link
+                    resolved += 1
+            rounds_without_progress = 0 if resolved > resolved_before else rounds_without_progress + 1
+            retry_after = payload.get("retry_after") if isinstance(payload, dict) else None
+            wait = max(0, retry_after) if isinstance(retry_after, (int, float)) else 0
+            if not pending or time.monotonic() + wait >= deadline:
+                break
+            await asyncio.sleep(wait)
+        if resolved < total:
+            logger.info("SearchApi resolved %d of %d redirect links; the rest keep the redirect", resolved, total)
 
     async def search(self, query: str, language: Optional[str] = None) -> List[Dict[str, Any]]:
         settings = self._settings(await self._load_user_config())

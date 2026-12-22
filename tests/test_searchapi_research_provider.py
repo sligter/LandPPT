@@ -124,11 +124,11 @@ def test_search_omits_unknown_languages_and_never_sends_num(monkeypatch):
     assert len(out) == 3
 
 
-def test_search_resolves_redirects_in_one_batch_and_keeps_unresolved_ones(monkeypatch):
+def test_search_resolves_redirects_in_one_batch_and_keeps_failed_ones(monkeypatch):
     provider = _provider(monkeypatch)
     resolve = _FakeResponse({"results": [
         {"id": "1", "link": "https://b.example/article"},
-        {"id": "2", "link_token": "token-c"},
+        {"id": "2", "link_token": "token-c", "error": "no destination"},
     ]})
     session = _session(_FakeResponse(_ORGANIC), resolve)
     _patch_session(monkeypatch, session)
@@ -146,6 +146,49 @@ def test_search_resolves_redirects_in_one_batch_and_keeps_unresolved_ones(monkey
         "https://b.example/article",
         "https://www.google.com/goto?url=CAES-c",
     ]
+
+
+def _patch_sleep(monkeypatch):
+    sleep = AsyncMock()
+    monkeypatch.setattr(searchapi_provider.asyncio, "sleep", sleep)
+    return sleep
+
+
+def test_links_that_are_not_ready_are_sent_again(monkeypatch):
+    provider = _provider(monkeypatch)
+    session = _session(_FakeResponse(_ORGANIC))
+    session.post.side_effect = [
+        _FakeResponse({"retry_after": 7, "results": [
+            {"id": "1", "link": "https://b.example/article"},
+            {"id": "2", "link_token": "token-c"},
+        ]}),
+        _FakeResponse({"results": [{"id": "2", "link": "https://c.example/article"}]}),
+    ]
+    _patch_session(monkeypatch, session)
+    sleep = _patch_sleep(monkeypatch)
+
+    out = asyncio.run(provider.search("hello"))
+
+    assert session.post.call_args.kwargs["json"] == {"results": [{"link_token": "token-c", "id": "2"}]}
+    sleep.assert_awaited_once_with(7)
+    assert [r["url"] for r in out[1:]] == ["https://b.example/article", "https://c.example/article"]
+
+
+@pytest.mark.parametrize("retry_after, calls", [(0, 2), (600, 1)])
+def test_resending_stops_without_progress_or_past_the_budget(monkeypatch, retry_after, calls):
+    provider = _provider(monkeypatch)
+    not_ready = _FakeResponse({"retry_after": retry_after, "results": [
+        {"id": "1", "link_token": "token-b"},
+        {"id": "2", "link_token": "token-c"},
+    ]})
+    session = _session(_FakeResponse(_ORGANIC), not_ready)
+    _patch_session(monkeypatch, session)
+    _patch_sleep(monkeypatch)
+
+    out = asyncio.run(provider.search("hello"))
+
+    assert session.post.call_count == calls
+    assert out[1]["url"] == "https://www.google.com/goto?url=CAES-b"
 
 
 @pytest.mark.parametrize("resolve", [_FakeResponse({"error": "boom"}, 500), _FakeResponse(ValueError("bad json"))])
