@@ -123,6 +123,10 @@ class ConfigService:
             "keenable_max_results": {"type": "number", "category": "generation_params", "default": "10"},
             "keenable_timeout": {"type": "number", "category": "generation_params", "default": "20"},
 
+            "searchapi_api_key": {"type": "password", "category": "generation_params"},
+            "searchapi_max_results": {"type": "number", "category": "generation_params", "default": "10"},
+            "searchapi_timeout": {"type": "number", "category": "generation_params", "default": "20"},
+
             # Research Configuration
             "research_provider": {"type": "select", "category": "generation_params", "default": "tavily"},
             "research_enable_content_extraction": {"type": "boolean", "category": "generation_params", "default": "true"},

@@ -42,6 +42,7 @@ from ..video_explainer import (
 )
 from ..research.enhanced_research_service import EnhancedResearchService
 from ..research.keenable_provider import KeenableAccessError, KeenableSearchError
+from ..research.searchapi_provider import SearchApiAccessError, SearchApiSearchError
 from ..research.enhanced_report_generator import EnhancedReportGenerator
 from ..pyppeteer_pdf_converter import get_pdf_converter
 from ..image.image_service import ImageService
@@ -228,6 +229,17 @@ class ProjectOutlineStreamingService:
                 str(research_error)
                 if isinstance(research_error, KeenableAccessError)
                 else 'Keenable 联网检索失败'
+            )
+            yield await self._build_streaming_research_status_event(
+                'research_skip', f'{reason}，已跳过联网研究', 0.08
+            )
+            return
+        except SearchApiSearchError as research_error:
+            logger.warning('Skipping SearchApi research for project %s: %s', project_id, research_error)
+            reason = (
+                str(research_error)
+                if isinstance(research_error, SearchApiAccessError)
+                else 'SearchApi 联网检索失败'
             )
             yield await self._build_streaming_research_status_event(
                 'research_skip', f'{reason}，已跳过联网研究', 0.08
