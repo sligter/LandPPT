@@ -1570,6 +1570,7 @@ async def get_available_research_providers():
             "tavily": False,
             "deepseek": False,
             "searxng": False,
+            "searchapi": False,
             "content_extraction": False
         }
 
@@ -1580,7 +1581,6 @@ async def get_available_research_providers():
                     providers[provider] = True
 
             # Check content extraction
-            from ...core.config import ai_config
             providers["content_extraction"] = ai_config.research_enable_content_extraction
 
         return {

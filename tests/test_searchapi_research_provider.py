@@ -411,3 +411,34 @@ async def test_searchapi_research_stops_after_access_denial(monkeypatch):
 
     session.get.assert_called_once()
     service._collect_llm_response.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_enhanced_provider_endpoint_exposes_searchapi(monkeypatch):
+    from landppt.api import landppt_api
+
+    service = MagicMock()
+    service.get_available_providers.return_value = ["searchapi"]
+    service.is_available.return_value = True
+    monkeypatch.setattr(landppt_api, "get_enhanced_research_service", lambda: service)
+
+    app = FastAPI()
+    app.include_router(landppt_api.router, prefix="/api")
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get("/api/research/enhanced/providers")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["providers"]["searchapi"] is True
+    assert payload["enhanced_service_available"] is True
+
+
+def test_admin_system_defaults_include_searchapi_fields():
+    from pathlib import Path
+
+    script = Path("src/landppt/web/templates/components/admin/community/script_1.html").read_text(encoding="utf-8")
+    definitions = script.split("const systemDefaultFieldDefinitions = [", 1)[1].split("\n        ];", 1)[0]
+
+    for key in ("searchapi_api_key", "searchapi_max_results", "searchapi_timeout"):
+        assert f"key: '{key}'" in definitions
+        assert f"id: 'system_{key}'" in definitions
