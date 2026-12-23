@@ -345,6 +345,8 @@
         "com.landppt.lifecycle": "production"
       },
       "environment": {
+        "LANDPPT_MCP_HOSTS": "cloud.landppt.com,cloud.landppt.com:*",
+        "FORWARDED_ALLOW_IPS": "172.20.0.1",
         "S3_ENDPOINT_URL": "http://landppt-rustfs:9000"
       }
     },
