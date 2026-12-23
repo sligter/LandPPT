@@ -131,6 +131,8 @@ Convenience commands are in `project_ops.py`; place its global options before th
 | POST | `/api/projects/{project_id}/narration/reference-audio` | Upload reference audio; inspect multipart schema |
 | GET | `/api/projects/{project_id}/narration/audio/{slide_index}` | Audio download; may auto-generate unless autogen is disabled |
 | GET | `/api/projects/{project_id}/export/html` | HTML download |
+| POST | `/api/projects/{project_id}/export/html/async` | Save an HTML ZIP as a task artifact |
+| POST | `/api/projects/{project_id}/export/pptx-client` | Editable PPTX task for saved HTML slides; uses Chromium, not Apryse |
 | POST | `/api/projects/{project_id}/export/pdf/async` | Start PDF task |
 | GET | `/api/projects/{project_id}/export/pdf` | Synchronous PDF download |
 | GET | `/api/projects/{project_id}/export/pptx` | Start standard PPTX conversion task; GET has side effects |
@@ -139,6 +141,7 @@ Convenience commands are in `project_ops.py`; place its global options before th
 | POST | `/api/projects/{project_id}/export/narration-video` | Narrated video export task |
 | GET | `/api/landppt/tasks/{task_id}` | Owner-scoped status/progress |
 | GET | `/api/landppt/tasks/{task_id}/download` | Owner-scoped completed task download |
+| POST | `/api/landppt/tasks/{task_id}/download-link` | **Explicit sharing only**; 15-minute login-free link for a completed HTML ZIP or editable PPTX |
 | GET | `/api/projects/{project_id}/share/info` | Current share configuration |
 | POST | `/api/projects/{project_id}/share/generate` | **Explicit sharing only**; creates a public capability link |
 | POST | `/api/projects/{project_id}/share/disable` | Disable the public link |

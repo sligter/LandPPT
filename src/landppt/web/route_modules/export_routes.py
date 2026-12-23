@@ -4,8 +4,11 @@ Export routes extracted from the legacy web router.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
+import re
+import secrets
 import tempfile
 import time
 import urllib.parse
@@ -34,6 +37,16 @@ from .support import ppt_service
 router = APIRouter()
 
 _TASK_PATH_KEYS = {"pdf_path", "pptx_path", "video_path", "audio_path"}
+_DIRECT_DOWNLOAD_TYPES = {
+    "html_package_export": "html_export",
+    "client_pptx_export": "pptx_export",
+}
+_DOWNLOAD_LINK_TTL_SECONDS = 15 * 60
+_DOWNLOAD_LINK_HEADERS = {
+    "Cache-Control": "private, no-store",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+}
 
 
 def _sanitize_task_mapping(payload: object) -> object:
@@ -946,7 +959,7 @@ async def get_task_status(
                 "narration_audio_export",
                 "narration_video_export",
                 "unattended_pipeline",
-            ):
+            ) or task.task_type in _DIRECT_DOWNLOAD_TYPES:
                 # Provide the download endpoint for export tasks. The download handler will validate existence.
                 # An unattended run only has something to download when it reached the video stage,
                 # which is exactly when its result carries an artifact_id.
@@ -963,12 +976,93 @@ async def get_task_status(
     return JSONResponse(response)
 
 
+@router.post("/api/landppt/tasks/{task_id}/download-link")
+async def create_export_download_link(
+    task_id: str,
+    user: User = Depends(get_current_user_required),
+):
+    """Create a 15-minute bearer link for the owner's completed HTML or editable PPTX export."""
+    from ...services.background_tasks import TaskStatus, get_task_manager
+
+    task = await get_task_manager().get_task_async(task_id)
+    if not task or _get_task_owner_id(task) != int(user.id):
+        raise HTTPException(404, "Task not found")
+    artifact_type = _DIRECT_DOWNLOAD_TYPES.get(task.task_type)
+    if artifact_type is None:
+        raise HTTPException(400, "Temporary links are supported for HTML ZIP and editable PPTX exports")
+    if task.status != TaskStatus.COMPLETED:
+        raise HTTPException(409, "Export not completed")
+    result = task.result if isinstance(task.result, dict) else {}
+    artifact_service = get_artifact_service()
+    artifact_id = result.get("artifact_id")
+    artifact = await artifact_service.get_artifact(artifact_id) if artifact_id else None
+    now = time.time()
+    if (
+        not artifact
+        or artifact.task_id != task_id
+        or artifact.user_id != user.id
+        or artifact.artifact_type != artifact_type
+        or (artifact.expires_at is not None and artifact.expires_at <= now)
+    ):
+        raise HTTPException(404, "Export file not found")
+
+    token = secrets.token_urlsafe(32)
+    expires_at = int(now) + _DOWNLOAD_LINK_TTL_SECONDS
+    if artifact.expires_at is not None:
+        expires_at = min(expires_at, artifact.expires_at)
+    updated = await artifact_service.update_artifact_metadata(
+        artifact.id,
+        metadata_json={
+            **(artifact.metadata_json or {}),
+            "download_link": {
+                "digest": hashlib.sha256(token.encode()).hexdigest(),
+                "expires_at": expires_at,
+            },
+        },
+    )
+    if not updated:
+        raise HTTPException(404, "Export file not found")
+    return JSONResponse(
+        {
+            "download_url": f"/api/export-download/{artifact.id}?token={token}",
+            "requires_auth": False,
+            "expires_at": expires_at,
+            "filename": artifact.filename,
+            "content_type": artifact.content_type,
+        },
+        headers=_DOWNLOAD_LINK_HEADERS,
+    )
+
+
+@router.get("/api/export-download/{artifact_id}")
+async def download_export_with_link(artifact_id: str, token: str = ""):
+    """Download the one file covered by this temporary bearer link."""
+    unavailable = HTTPException(
+        404, "Download link invalid or expired", headers=_DOWNLOAD_LINK_HEADERS
+    )
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
+        raise unavailable
+    artifact = await get_artifact_service().get_artifact(artifact_id)
+    if not artifact or artifact.artifact_type not in _DIRECT_DOWNLOAD_TYPES.values():
+        raise unavailable
+    now = time.time()
+    link = (artifact.metadata_json or {}).get("download_link")
+    if (
+        not link
+        or link["expires_at"] <= now
+        or (artifact.expires_at is not None and artifact.expires_at <= now)
+        or not secrets.compare_digest(link["digest"], hashlib.sha256(token.encode()).hexdigest())
+    ):
+        raise unavailable
+    return await _stream_artifact_response(artifact, extra_headers=_DOWNLOAD_LINK_HEADERS)
+
+
 @router.get("/api/landppt/tasks/{task_id}/download")
 async def download_task_result(
     task_id: str,
     user: User = Depends(get_current_user_required),
 ):
-    """下载任务结果文件（支持PDF、PPTX、讲解音频ZIP、讲解视频MP4）"""
+    """下载任务结果文件（支持 PDF、PPTX、HTML ZIP、讲解音频和视频）"""
     from ...services.background_tasks import get_task_manager, TaskStatus
 
     task_manager = get_task_manager()
@@ -1139,6 +1233,58 @@ async def download_task_result(
         raise HTTPException(status_code=404, detail="Result file not found")
 
 
+async def _start_package_export(project_id: str, request: Request, user: User, task_type: str):
+    from ...services.background_tasks import get_task_manager
+    from ...tasks.registry import get_handler
+
+    project = await ppt_service.project_manager.get_project(project_id, user_id=user.id)
+    if not project:
+        raise HTTPException(404, "Project not found")
+    if not project.slides_data:
+        raise HTTPException(400, "PPT not generated yet")
+    if task_type == "client_pptx_export" and (project.project_metadata or {}).get("render_mode") == "svg":
+        raise HTTPException(400, "Editable client PPTX requires an HTML project")
+
+    metadata = {
+        "project_id": project_id,
+        "user_id": user.id,
+        "export_base_url": _resolve_export_base_url(request),
+    }
+    manager = get_task_manager()
+    if offload_heavy_work():
+        task_id = await manager.submit_queued_task(task_type, metadata=metadata)
+    else:
+        # Use the same handler and owner-scoped task as the queue worker.
+        import asyncio
+
+        handler = get_handler(task_type)
+        task_id = await manager.create_task_async(task_type, metadata=metadata)
+        manager.running_tasks[task_id] = asyncio.create_task(
+            manager.execute_task(task_id, handler, await manager.get_task_async(task_id))
+        )
+    return {"task_id": task_id, "project_id": project_id}
+
+
+@router.post("/api/projects/{project_id}/export/pptx-client", status_code=202)
+async def export_project_client_pptx(
+    project_id: str,
+    request: Request,
+    user: User = Depends(get_current_user_required),
+):
+    """Generate editable PPTX from saved HTML slides with the client conversion engine."""
+    return await _start_package_export(project_id, request, user, "client_pptx_export")
+
+
+@router.post("/api/projects/{project_id}/export/html/async", status_code=202)
+async def export_project_html_async(
+    project_id: str,
+    request: Request,
+    user: User = Depends(get_current_user_required),
+):
+    """Generate and store an HTML slide package for download."""
+    return await _start_package_export(project_id, request, user, "html_package_export")
+
+
 @router.get("/api/projects/{project_id}/export/html")
 async def export_project_html(
     project_id: str,
@@ -1173,5 +1319,7 @@ async def export_project_html(
             }
         )
 
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

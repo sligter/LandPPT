@@ -19,7 +19,7 @@ async def artifact_library(
     response: Response,
     page: int = Query(default=1, ge=1, le=1000000),
     per_page: int = Query(default=20, ge=1, le=100),
-    category: Literal["", "pdf", "pptx", "audio", "video"] = "",
+    category: Literal["", "pdf", "pptx", "html", "audio", "video"] = "",
     search: str = Query(default="", max_length=200),
     sort: Literal["newest", "oldest", "largest"] = "newest",
     project_id: str | None = Query(default=None, min_length=1, max_length=100),

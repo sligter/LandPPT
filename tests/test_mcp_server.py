@@ -1,13 +1,18 @@
 import asyncio
 import base64
+import io
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import urlsplit
 from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
+from pptx import Presentation
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from landppt import main
 from landppt.api import landppt_api
@@ -15,7 +20,14 @@ from landppt.api.mcp_operations import Operations, _result
 from landppt.auth import middleware
 from landppt.auth.request_context import current_user_id
 from landppt.core.config import app_config
-from landppt.services import background_tasks
+from landppt.database.models import Base, Project, User
+from landppt.services import background_tasks, task_store
+from landppt.services.export_infra.project_cover_renderer import RenderResources
+from landppt.services.storage import artifact_service
+from landppt.services.storage.local_storage import LocalArtifactStorage
+from landppt.tasks import queue, worker
+from landppt.tasks.handlers import export_tasks
+from landppt.web.route_modules import artifact_library_routes, export_routes
 
 URL = "http://localhost:8000/mcp"
 
@@ -231,6 +243,154 @@ async def test_completed_export_link_respects_task_owner(http, monkeypatch):
     assert "private.pdf" not in str(owner)
     other = await get_task("bob")
     assert other["isError"] and "404" in other["content"][0]["text"]
+
+
+@pytest.fixture
+async def export_store(monkeypatch, tmp_path):
+    engine = create_async_engine("sqlite+aiosqlite:///" + (tmp_path / "exports.db").as_posix())
+    try:
+        factory = async_sessionmaker(engine)
+        async with engine.begin() as connection:
+            await connection.run_sync(Base.metadata.create_all)
+        async with factory() as session:
+            session.add(User(id=1, username="alice", password_hash="fixture"))
+            await session.flush()
+            session.add(Project(project_id="deck", user_id=1, title="Export", topic="Export", scenario="general"))
+            await session.commit()
+        for module in (artifact_service, artifact_library_routes, task_store):
+            monkeypatch.setattr(module, "AsyncSessionLocal", factory)
+        service = artifact_service.ArtifactService(LocalArtifactStorage(str(tmp_path / "files")))
+        monkeypatch.setattr(export_routes, "get_artifact_service", lambda: service)
+        monkeypatch.setattr(export_tasks, "get_artifact_service", lambda: service)
+        manager = background_tasks.BackgroundTaskManager()
+        monkeypatch.setattr(manager, "_get_cache", AsyncMock(return_value=None))
+        monkeypatch.setattr(background_tasks, "get_task_manager", lambda: manager)
+        monkeypatch.setattr(export_tasks, "get_task_manager", lambda: manager)
+        monkeypatch.setattr(app_config, "task_execution_mode", "inline")
+        yield manager, service
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("export_format", ["html", "pptx_client"])
+async def test_package_export_and_temporary_download(http, export_store, monkeypatch, export_format):
+    if export_format == "pptx_client":
+        playwright = pytest.importorskip("playwright.async_api")
+        async with playwright.async_playwright() as driver:
+            if not Path(driver.chromium.executable_path).is_file():
+                pytest.skip("Playwright Chromium is not installed")
+
+    manager, service = export_store
+    if export_format == "html":
+        monkeypatch.setattr(app_config, "task_execution_mode", "queue")
+        broker = asyncio.Queue()
+
+        async def enqueue(task_id, task_type, queue_name=None):
+            await broker.put(queue.QueueMessage(task_id, task_type))
+
+        async def dequeue(queue_name=None):
+            return broker.get_nowait()
+
+        monkeypatch.setattr(queue, "enqueue_task", enqueue)
+        monkeypatch.setattr(worker, "dequeue_task", dequeue)
+        monkeypatch.setattr(
+            worker, "get_task_manager", lambda: background_tasks.BackgroundTaskManager()
+        )
+
+    notes = SimpleNamespace(slide_index=1, script_content="First slide notes")
+    monkeypatch.setattr(
+        export_tasks, "SpeechScriptRepository",
+        lambda: SimpleNamespace(get_current_speech_scripts_by_project=AsyncMock(return_value=[notes]), close=lambda: None),
+    )
+    outside = AsyncMock(side_effect=AssertionError("Unexpected public resource"))
+    monkeypatch.setattr(RenderResources, "_public", outside)
+    project = SimpleNamespace(
+        project_id="deck", topic="研发/汇报", project_metadata={},
+        slides_data=[
+            {"page_number": 2, "html_content": "<h1>Second slide</h1>"},
+            {"page_number": 1, "html_content": """<h1>First slide</h1>
+                <div style="width:220px;height:100px;background:#123456"></div>
+                <script>document.querySelector('h1').append(' rendered')</script>"""},
+        ],
+    )
+
+    async def get_project(project_id, user_id):
+        return project if project_id == project.project_id and user_id == 1 else None
+
+    monkeypatch.setattr(export_routes.ppt_service.project_manager, "get_project", get_project)
+    remote = "http://ppt.example.org"
+
+    async def call(tool, key="alice", **arguments):
+        response = await http.post(
+            remote + "/mcp",
+            headers={
+                "Authorization": f"Bearer {key}", "X-Forwarded-Proto": "https",
+                "Accept": "application/json, text/event-stream",
+            },
+            json={
+                "jsonrpc": "2.0", "method": "tools/call", "id": 1,
+                "params": {"name": tool, "arguments": arguments},
+            },
+        )
+        result = response.json()["result"]
+        return result if result.get("isError") else result["structuredContent"]
+
+    args = {"project_id": project.project_id, "format": export_format}
+    assert (await call("landppt_export", key="bob", **args))["isError"]
+    started = await call("landppt_export", **args)
+    task_id = started["task_id"]
+    if export_format == "html":
+        assert (await call("landppt_get_task", task_id=task_id))["status"] == "pending"
+        await worker.Worker()._run_next_task()
+    elif task_id in manager.running_tasks:
+        await asyncio.wait_for(manager.running_tasks[task_id], timeout=45)
+    status = await call("landppt_get_task", task_id=task_id)
+    assert status["status"] == "completed", status
+    assert status["result"]["slide_count"] == 2
+    private_url = status["download_url"]
+    assert private_url.startswith("https://ppt.example.org/")
+    assert (await http.get(private_url)).status_code == 401
+    assert (await http.get(private_url, headers={"X-API-Key": "bob"})).status_code == 404
+    protected = await http.get(private_url, headers={"X-API-Key": "alice"})
+    assert protected.status_code == 200
+
+    assert (await call("landppt_get_download", key="bob", task_id=task_id, confirm=True))["isError"]
+    assert (await call("landppt_get_download", task_id=task_id))["isError"]
+    link = await call("landppt_get_download", task_id=task_id, confirm=True)
+    assert link["requires_auth"] is False
+    assert link["download_url"].startswith("https://ppt.example.org/")
+    assert (await http.get(urlsplit(link["download_url"])._replace(query="").geturl())).status_code == 404
+    downloaded = await http.get(link["download_url"])
+    assert downloaded.status_code == 200
+    assert downloaded.content == protected.content
+    assert downloaded.headers["cache-control"] == "private, no-store"
+    assert downloaded.headers["content-type"] == link["content_type"]
+    assert "attachment" in downloaded.headers["content-disposition"]
+    with zipfile.ZipFile(io.BytesIO(downloaded.content)) as archive:
+        if export_format == "html":
+            assert archive.namelist() == ["index.html", "slides/slide_1.html", "slides/slide_2.html"]
+            assert b"Second slide" in archive.read("slides/slide_1.html")
+            assert b"First slide" in archive.read("slides/slide_2.html")
+        else:
+            deck = Presentation(io.BytesIO(downloaded.content))
+            assert len(deck.slides) == 2
+            for slide, text in zip(deck.slides, ["First slide rendered", "Second slide"]):
+                assert any(shape.has_text_frame and text == shape.text for shape in slide.shapes)
+            assert "First slide notes" in deck.slides[0].notes_slide.notes_text_frame.text
+            assert b'val="123456"' in archive.read("ppt/slides/slide1.xml")
+    assert not outside.called
+
+    renewed = await call("landppt_get_download", task_id=task_id, confirm=True)
+    assert (await http.get(link["download_url"])).status_code == 404
+    artifact = await service.get_artifact(status["result"]["artifact_id"])
+    link_state = artifact.metadata_json["download_link"]
+    assert link_state["expires_at"] == renewed["expires_at"]
+    link_state["expires_at"] = 0
+    await service.update_artifact_metadata(artifact.id, metadata_json=artifact.metadata_json)
+    assert (await http.get(renewed["download_url"])).status_code == 404
+    files = await http.get(remote + "/api/artifact-library", headers={"X-API-Key": "alice"})
+    assert [item["id"] for item in files.json()["files"]] == [artifact.id]
 
 
 def test_operation_catalog_limits_and_input_references():

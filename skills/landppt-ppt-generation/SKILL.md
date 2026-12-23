@@ -107,6 +107,8 @@ python scripts/project_ops.py --output-dir ./outputs task-download --task-id TAS
 
 Async exports return a task ID. Poll it to `completed` before downloading; report `failed`/`cancelled` without claiming a file is ready. Export access and conversion availability are separate from key validity. The image PPTX route expects rendered slide images; it is not an automatic native-object conversion.
 
+With MCP, choose `landppt_export(format="pptx_client")` for editable PPTX from saved HTML slides or `format="html"` for an HTML ZIP. After `landppt_get_task` reports completion, download with the same account's API key. If the user requests a login-free link, call `landppt_get_download(task_id, confirm=true)` and return the 15-minute URL. This shares only the exported file, not the project.
+
 Only when the user explicitly requests public-file publishing **and** the actual server static directory is mounted locally, use `--publish-static --public-static-dir SERVER_STATIC_ROOT`. The directory must already exist. This copies the file into a public `/static/` path without authenticated download protection. A client-local directory cannot publish a file on a remote server. No server static path is guessed by default. `LANDPPT_PUBLIC_STATIC_DIR` alone does not enable publishing.
 
 ## Reporting

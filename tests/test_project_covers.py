@@ -356,11 +356,11 @@ async def test_public_dns_is_checked_at_connection_time(monkeypatch):
 @pytest.mark.asyncio
 async def test_local_resources_reject_traversal_and_scope_image_artifacts(monkeypatch):
     from landppt.services import storage
-    from landppt.services.export_infra.project_cover_renderer import CoverResources
+    from landppt.services.export_infra.project_cover_renderer import RenderResources
 
     artifacts = SimpleNamespace(get_task_artifact=AsyncMock(return_value=None))
     monkeypatch.setattr(storage, "get_artifact_service", lambda: artifacts)
-    resources = CoverResources(CoverSource("project", 7, "html"), "http://app", None)
+    resources = RenderResources(7, "http://app", None)
     assert (
         await resources.read(
             "https://landppt-cover.invalid/static/../../../../.env", "stylesheet"
@@ -381,7 +381,7 @@ async def test_local_resources_reject_traversal_and_scope_image_artifacts(monkey
 
 @pytest.mark.asyncio
 async def test_public_redirect_cannot_escape_to_private_network():
-    from landppt.services.export_infra.project_cover_renderer import CoverResources
+    from landppt.services.export_infra.project_cover_renderer import RenderResources
 
     class Response:
         status = 302
@@ -401,7 +401,7 @@ async def test_public_redirect_cannot_escape_to_private_network():
             return Response()
 
     session = Session()
-    resources = CoverResources(CoverSource("project", 1, "html"), "http://app", session)
+    resources = RenderResources(1, "http://app", session)
     assert await resources.read("https://images.example/cover.png", "image") is None
     assert session.urls == ["https://images.example/cover.png"]
 
@@ -424,7 +424,7 @@ async def test_real_renderer_preserves_canvas_and_inline_content_without_private
         renderer, "HtmlRenderService", lambda: SimpleNamespace(converter=converter)
     )
     external = AsyncMock(side_effect=AssertionError("Unexpected external request"))
-    monkeypatch.setattr(renderer.CoverResources, "_public", external)
+    monkeypatch.setattr(renderer.RenderResources, "_public", external)
     if mode == "html":
         html = """<html><body style="margin:0;width:1280px;height:720px">
           <script>document.body.style.background='#123456'; fetch('http://127.0.0.1/admin', {method:'POST'}).catch(()=>{}); window.open('http://127.0.0.1/admin');</script>

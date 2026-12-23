@@ -98,7 +98,7 @@ def _register_tools(server: FastMCP, app: FastAPI) -> None:
         confirm: bool = False,
     ) -> dict[str, Any]:
         """调用 landppt_describe 中的操作。path_params 填路径参数，query 填查询参数，body 填 JSON 或用 form/files 上传。
-        GET 也可能触发生成或计费。删除、恢复或公开分享须用户明确同意后才设 confirm=true。下载链接仍需登录。"""
+        GET 也可能触发生成或计费。删除、恢复或公开分享须用户明确同意后才设 confirm=true。普通下载链接接受同一账号的 API Key 或登录会话。"""
         return await client(ctx).call(
             operation,
             path_params,
@@ -192,19 +192,20 @@ def _register_tools(server: FastMCP, app: FastAPI) -> None:
 
     @server.tool()
     async def landppt_export(
-        ctx: Context, project_id: str, format: Literal["pptx", "pdf"]
+        ctx: Context, project_id: str, format: Literal["pptx", "pdf", "pptx_client", "html"]
     ) -> dict[str, Any]:
-        """启动标准 PPTX 或 PDF 导出，返回 task_id。其他导出格式请搜索 export。"""
-        operation = (
-            "GET /api/projects/{project_id}/export/pptx"
-            if format == "pptx"
-            else "POST /api/projects/{project_id}/export/pdf/async"
-        )
-        return await client(ctx).call(operation, {"project_id": project_id})
+        """导出已保存的幻灯片，返回 task_id。pptx_client 用客户端转换引擎生成可编辑 PPTX（仅 HTML 项目，无需 Apryse）；html 生成 HTML ZIP；pptx 是旧版标准导出；pdf 生成 PDF。用 landppt_get_task 查询进度。"""
+        operations = {
+            "pptx": "GET /api/projects/{project_id}/export/pptx",
+            "pdf": "POST /api/projects/{project_id}/export/pdf/async",
+            "pptx_client": "POST /api/projects/{project_id}/export/pptx-client",
+            "html": "POST /api/projects/{project_id}/export/html/async",
+        }
+        return await client(ctx).call(operations[format], {"project_id": project_id})
 
     @server.tool(annotations=_READ_ONLY)
     async def landppt_get_task(ctx: Context, task_id: str) -> dict[str, Any]:
-        """查询生成或导出任务进度、错误和结果。检查 partial 和 failed_pages。下载地址需要原账号登录。"""
+        """查询生成或导出任务进度、错误和结果。检查 partial 和 failed_pages。下载地址可用同一账号的 API Key 或登录会话。HTML ZIP 和可编辑 PPTX 也可用 landppt_get_download 生成免登录链接。"""
         api = client(ctx)
         result = await api.call(
             "GET /api/landppt/tasks/{task_id}", {"task_id": task_id}
@@ -212,6 +213,19 @@ def _register_tools(server: FastMCP, app: FastAPI) -> None:
         if result.get("download_url"):
             result["download_url"] = api.origin.rstrip("/") + result["download_url"]
         return result
+
+    @server.tool()
+    async def landppt_get_download(
+        ctx: Context, task_id: str, confirm: bool = False
+    ) -> dict[str, Any]:
+        """为已完成的 HTML ZIP 或可编辑 PPTX 签发 15 分钟免登录链接。持有链接的人可下载该文件；用户明确要求免登录下载或分享文件时才设 confirm=true。重新签发会使上一个链接失效。"""
+        api = client(ctx)
+        result = await api.call(
+            "POST /api/landppt/tasks/{task_id}/download-link",
+            {"task_id": task_id},
+            confirm=confirm,
+        )
+        return {**result, "download_url": api.origin.rstrip("/") + result["download_url"]}
 
 
 class MCPGateway:

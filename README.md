@@ -303,7 +303,9 @@ SILICONFLOW_API_KEY=
 常用工具与行为：
 
 - **生成流程**：`landppt_create_project` → `landppt_generate`（依次 `outline`、`free_template`、`slides`；已选模板包的项目跳过 `free_template`）→ `landppt_confirm_template` → `landppt_get_task`。
-- **导出与检索**：`landppt_export` 启动导出并取得需鉴权的下载链接；`landppt_search` / `landppt_describe` / `landppt_call` 调用编辑、配图、讲稿、配音等扩展接口（MCP 单次请求上限 4 MiB，大文件请使用网页或 REST 上传）。
+- **导出文件**：调用 `landppt_export`，传入 `project_id` 和 `format`。`pptx_client` 在服务端 Chromium 中运行编辑器的转换引擎，把已保存的 HTML 幻灯片导出为可编辑 PPTX，无需 Apryse；`html` 导出 HTML ZIP。`pdf` 和旧版标准 `pptx` 的用法不变。
+- **下载文件**：用 `landppt_get_task(task_id)` 查询进度。任务完成后，`download_url` 可用同一账号的 API Key 或浏览器登录会话下载。需要免登录下载时，对 `html` 或 `pptx_client` 任务调用 `landppt_get_download(task_id, confirm=true)`。链接 15 分钟内有效，持有链接即可下载这一个文件；重新签发会使旧链接失效。
+- **检索其他操作**：`landppt_search` / `landppt_describe` / `landppt_call` 可调用编辑、配图、讲稿、配音等接口（MCP 单次请求上限 4 MiB，大文件请使用网页或 REST 上传）。
 - **权限与安全**：密钥继承账号权限（导出 MP4 与无人值守流程需要管理员权限）。删除项目、恢复版本、生成公开分享链接需传 `confirm=true`。
 - **远程访问与 Helm**：默认仅接受本机 Host；远程部署请配置 HTTPS 并设置 `LANDPPT_MCP_HOSTS=ppt.example.com`（多域名逗号分隔，非标准端口需包含端口）。设置 `LANDPPT_ENABLE_MCP=false` 可关闭 MCP；Helm 默认关闭 MCP。
 

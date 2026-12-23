@@ -4,6 +4,7 @@ Export helpers extracted from the legacy web router.
 
 from __future__ import annotations
 
+import io
 import logging
 import os
 import re
@@ -226,9 +227,11 @@ def _file_url_to_path(raw_url: str) -> Optional[Path]:
         if (parsed.scheme or "").lower() != "file":
             return None
 
-        pathname = urllib.request.url2pathname(parsed.path or "")
         if parsed.netloc and parsed.netloc.lower() != "localhost":
-            pathname = f"//{parsed.netloc}{pathname}"
+            return None
+        pathname = urllib.request.url2pathname(parsed.path or "")
+        if pathname.replace("\\", "/").startswith("//"):
+            return None
 
         if os.name == "nt" and pathname.startswith("/") and re.match(r"^/[A-Za-z]:[/\\\\]", pathname):
             pathname = pathname[1:]
@@ -461,50 +464,18 @@ ImagePPTXExportRequest.model_rebuild()
 
 
 def _generate_html_export_sync(project, base_url: Optional[str] = None) -> bytes:
-    """同步生成HTML导出文件（在线程池中运行）"""
-    with tempfile.TemporaryDirectory() as temp_dir:
-        temp_path = Path(temp_dir)
-
-        total_slides = len(project.slides_data)
-
-        # Raw slide documents live in slides/ and are embedded by the viewers
-        raw_dir = temp_path / "slides"
-        raw_dir.mkdir()
-
-        export_base_url = (base_url or "").strip()
-        slide_files = []
-        for i, slide in enumerate(project.slides_data):
-            slide_filename = f"slide_{i+1}.html"
-            slide_files.append(slide_filename)
-
+    """同步生成 HTML 导出包（在线程池中运行）。"""
+    output = io.BytesIO()
+    export_base_url = (base_url or "").strip()
+    slide_files = [f"slide_{i}.html" for i in range(1, len(project.slides_data) + 1)]
+    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as zipf:
+        zipf.writestr("index.html", _generate_slideshow_index_sync(project, slide_files))
+        for slide, filename in zip(project.slides_data, slide_files):
             raw_html = _wrap_raw_slide_html_sync(slide, project.topic)
             if export_base_url:
                 raw_html = _prepare_html_for_file_based_export(raw_html, export_base_url)
-            raw_html = _inject_projector_child_wheel_bridge(raw_html)
-            with open(raw_dir / slide_filename, 'w', encoding='utf-8') as f:
-                f.write(raw_html)
-
-        # Generate index.html projector page
-        index_html = _generate_slideshow_index_sync(project, slide_files)
-        index_path = temp_path / "index.html"
-        with open(index_path, 'w', encoding='utf-8') as f:
-            f.write(index_html)
-
-        # Create ZIP file
-        zip_filename = f"{project.topic}_PPT.zip"
-        zip_path = temp_path / zip_filename
-
-        with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
-            # Add index.html
-            zipf.write(index_path, "index.html")
-
-            # Add raw slide files only. The index projector loads these directly.
-            for slide_file in slide_files:
-                zipf.write(raw_dir / slide_file, f"slides/{slide_file}")
-
-        # Read ZIP file content
-        with open(zip_path, 'rb') as f:
-            return f.read()
+            zipf.writestr(f"slides/{filename}", _inject_projector_child_wheel_bridge(raw_html))
+    return output.getvalue()
 
 
 def _wrap_raw_slide_html_sync(slide, topic: str) -> str:

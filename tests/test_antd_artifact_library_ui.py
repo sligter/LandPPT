@@ -340,13 +340,32 @@ def test_file_scope_help_is_available_without_fetching_or_writing(ui_page):
     page.get_by_role("button", name="文件范围", exact=True).click()
     expect(
         page.get_by_text(
-            "客户端 PPTX 和 HTML 文件包不会自动入库，请在浏览器下载目录中查找。",
+            "通过编辑器直接下载的客户端 PPTX 和 HTML 文件包，请在浏览器下载目录中查找。",
             exact=True,
         )
     ).to_be_visible()
     page.get_by_role("button", name="文件范围", exact=True).click()
     assert len(state["reads"]) == before
     assert not state["images"]["writes"] and not state["errors"]
+
+
+def test_html_zip_filter_lists_mcp_export_for_download(ui_page):
+    page, load = ui_page
+    state = library_setup(page, load)
+    state["files"].append({
+        **state["files"][0], "id": "html-export", "category": "html",
+        "category_label": "HTML ZIP", "filename": "演示文稿.zip",
+    })
+    region = files_tab(page)
+    select(page, "导出文件类型", "HTML ZIP")
+    expect(region.get_by_text("演示文稿.zip", exact=True)).to_be_visible()
+    link = region.get_by_role("link", name="下载 演示文稿.zip", exact=True)
+    expect(link).to_have_attribute("href", "/api/artifacts/html-export/download")
+    expect(link).to_have_attribute("download", "")
+    output = Path("artifacts/mcp-export")
+    output.mkdir(parents=True, exist_ok=True)
+    page.screenshot(path=str(output / "html-library.png"), animations="disabled")
+    assert state["reads"][-1]["category"] == "html"
 
 
 def test_delete_asks_first_then_removes_the_file(ui_page):

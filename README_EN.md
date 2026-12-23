@@ -303,7 +303,9 @@ After signing in, create a key under `Profile → API Keys` (`/auth/profile#apik
 Key tools and behavior:
 
 - **Generation flow**: `landppt_create_project` → `landppt_generate` (`outline`, `free_template`, `slides`; skip `free_template` when using a template package) → `landppt_confirm_template` → `landppt_get_task`.
-- **Export & discovery**: `landppt_export` starts exports and returns authenticated download links; `landppt_search` / `landppt_describe` / `landppt_call` expose editing, images, scripts, TTS, and more (4 MiB MCP request limit; use web/REST for large uploads).
+- **Export files**: Call `landppt_export` with `project_id` and `format`. Use `pptx_client` for editable PowerPoint from saved HTML slides: it runs the editor's conversion engine in server-side Chromium and does not require Apryse. Use `html` for an HTML ZIP. The existing `pdf` and legacy standard `pptx` formats are unchanged.
+- **Download files**: Poll `landppt_get_task(task_id)`. Once completed, use the same account's API key or browser session to open the returned `download_url`. For a login-free download of an `html` or `pptx_client` export, call `landppt_get_download(task_id, confirm=true)`. Anyone holding the URL can download that one file for 15 minutes. Issuing a new URL invalidates the previous one.
+- **Discover other operations**: `landppt_search` / `landppt_describe` / `landppt_call` expose editing, images, scripts, TTS, and more (4 MiB MCP request limit; use web/REST for large uploads).
 - **Permissions & safety**: Keys inherit account permissions (MP4 video export and unattended pipelines require admin rights). Destructive or public actions (delete project, restore version, create public share link) require `confirm=true`.
 - **Remote hosts & Helm**: Only localhost hosts are allowed by default. For remote access, serve over HTTPS and set `LANDPPT_MCP_HOSTS=ppt.example.com` (comma-separated; include non-standard ports). Set `LANDPPT_ENABLE_MCP=false` to disable MCP; Helm disables MCP by default.
 

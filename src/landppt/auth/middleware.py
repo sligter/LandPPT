@@ -102,6 +102,9 @@ class AuthMiddleware:
 
     def is_public_path(self, path: str) -> bool:
         """Check if path is public (doesn't require authentication)"""
+        if path.startswith("/api/export-download/") and path.count("/") == 3:
+            return True  # The download handler validates the file-specific token.
+
         # Check exact matches
         if path in self.public_paths:
             return True

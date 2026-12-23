@@ -58,11 +58,11 @@ def public_resource_url(url: str) -> bool:
         return False
 
 
-class CoverResources:
+class RenderResources:
     def __init__(
-        self, source: CoverSource, base_url: str, session: aiohttp.ClientSession
+        self, user_id: int, base_url: str, session: aiohttp.ClientSession
     ):
-        self.source = source
+        self.user_id = user_id
         self.session = session
         self.local_hosts = {
             "landppt-cover.invalid",
@@ -75,7 +75,7 @@ class CoverResources:
         self.slots = asyncio.Semaphore(4)
 
     async def read(self, url: str, kind: str) -> tuple[bytes, str] | None:
-        if kind not in {"image", "stylesheet", "font", "script"}:
+        if kind not in {"image", "stylesheet", "font", "script", "asset"}:
             return None
         self.count += 1
         if self.count > 48:
@@ -94,6 +94,10 @@ class CoverResources:
                 self.total += len(result[0])
                 if len(result[0]) > MAX_RESOURCE or self.total > MAX_TOTAL:
                     return None
+                if kind == "asset" and not result[1].lower().startswith(
+                    ("image/", "font/", "text/css", "application/font")
+                ):
+                    return None
             return result
 
     async def _local(self, path: str, kind: str) -> tuple[bytes, str] | None:
@@ -108,7 +112,7 @@ class CoverResources:
             return await asyncio.to_thread(target.read_bytes), mime
         prefixes = ("/api/image/view/", "/api/image/thumbnail/")
         prefix = next((item for item in prefixes if path.startswith(item)), None)
-        if prefix and kind == "image":
+        if prefix and kind in {"image", "asset"}:
             image_id = path.removeprefix(prefix)
             if not image_id or "/" in image_id:
                 return None
@@ -116,7 +120,7 @@ class CoverResources:
 
             service = get_artifact_service()
             artifact = await service.get_task_artifact(
-                image_id, artifact_type="image_cache", user_id=self.source.user_id
+                image_id, artifact_type="image_cache", user_id=self.user_id
             )
             if artifact and (artifact.content_type or "").startswith("image/"):
                 chunks, size = [], 0
@@ -176,7 +180,7 @@ async def render_project_cover(source: CoverSource, base_url: str) -> bytes:
             cookie_jar=aiohttp.DummyCookieJar(),
             trust_env=False,
         ) as session:
-            resources = CoverResources(source, base_url, session)
+            resources = RenderResources(source.user_id, base_url, session)
             page = await context.new_page()
             page.set_default_timeout(10000)
             document_loaded = False

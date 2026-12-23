@@ -93,6 +93,7 @@ def _needs_confirmation(method: str, path: str) -> bool:
     return method == "DELETE" or path.endswith(
         (
             "/share/generate",
+            "/download-link",
             "/restore",
             "/clear-all",
             "/batch-delete",
@@ -270,7 +271,11 @@ class LandPPTClient:
         self.ops = ops
         self.user_id = request.state.user.id
         self.key = _extract_api_key(request)
-        self.origin = str(request.url.replace(path="/", query="", fragment=""))
+        origin = request.url.replace(path="/", query="", fragment="")
+        # In-process requests must retain the public scheme at an HTTPS-terminating
+        # proxy. Keep the MCP-validated Host rather than taking a forwarded host.
+        forwarded_proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+        self.origin = str(origin.replace(scheme="https") if forwarded_proto == "https" else origin)
 
     async def call(
         self,

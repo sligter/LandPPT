@@ -16,7 +16,13 @@ from ...services.pdf_to_pptx_converter import get_pdf_to_pptx_converter
 from ...services.pyppeteer_pdf_converter import get_pdf_converter
 from ...services.speech_script_repository import SpeechScriptRepository
 from ...services.storage import get_artifact_service
-from ...web.route_modules.export_support import _generate_pdf_with_pyppeteer, _prepare_html_for_file_based_export
+from ...utils.thread_pool import run_blocking_io
+from ...web.route_modules.export_support import (
+    _generate_html_export_sync,
+    _generate_pdf_with_pyppeteer,
+    _prepare_html_for_file_based_export,
+    _wrap_raw_slide_html_sync,
+)
 from ...web.route_modules.narration_routes import _build_narration_audio_export_zip
 from ...web.route_modules.support import ppt_service
 from ..registry import task_handler
@@ -48,6 +54,70 @@ async def _project_for_task(task):
 
 async def _set_progress(task_id: str, progress: float) -> None:
     await get_task_manager().update_task_status_async(task_id, TaskStatus.RUNNING, progress=progress)
+
+
+@task_handler("html_package_export")
+async def export_html_package(task) -> dict:
+    project = await _project_for_task(task)
+    if not project or not project.slides_data:
+        return {"success": False, "error": "Project not found or PPT not generated yet"}
+    await _set_progress(task.task_id, 10)
+    content = await run_blocking_io(_generate_html_export_sync, project, task.metadata["export_base_url"])
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "slides.zip"
+        await run_blocking_io(path.write_bytes, content)
+        artifact_id = await _save_artifact(
+            task, str(path), "html_export", f"{project.topic}_PPT.zip", "application/zip"
+        )
+    return {"success": True, "artifact_id": artifact_id, "slide_count": len(project.slides_data)}
+
+
+@task_handler("client_pptx_export")
+async def export_client_pptx(task) -> dict:
+    from ...services.export_infra.client_pptx_renderer import render_client_pptx
+    from ...services.export_infra.project_cover_renderer import PREVIEW_URL
+
+    project = await _project_for_task(task)
+    if not project or not project.slides_data:
+        return {"success": False, "error": "Project not found or PPT not generated yet"}
+    if (project.project_metadata or {}).get("render_mode") == "svg":
+        return {"success": False, "error": "Editable client PPTX requires an HTML project"}
+    if any(not (slide.get("html_content") or "").strip() for slide in project.slides_data):
+        return {"success": False, "error": "A saved slide has no HTML; regenerate it before exporting"}
+
+    # Keep notes aligned with the original slide index when slides are sorted.
+    slides = sorted(enumerate(project.slides_data), key=lambda item: item[1].get("page_number") or 0)
+    repo = SpeechScriptRepository()
+    try:
+        scripts = await repo.get_current_speech_scripts_by_project(project.project_id, "zh")
+        if not scripts:
+            scripts = await repo.get_current_speech_scripts_by_project(project.project_id, "en")
+        notes_by_index = {script.slide_index: script.script_content for script in scripts}
+    finally:
+        repo.close()
+    documents = [
+        _prepare_html_for_file_based_export(_wrap_raw_slide_html_sync(slide, project.topic), PREVIEW_URL)
+        for _, slide in slides
+    ]
+    await _set_progress(task.task_id, 10)
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "slides.pptx"
+        try:
+            await render_client_pptx(
+                documents, [notes_by_index.get(index, "") for index, _ in slides],
+                int(task.metadata["user_id"]), task.metadata["export_base_url"], path,
+            )
+        except TimeoutError:
+            return {"success": False, "error": "Editable PPTX export timed out"}
+        except Exception:
+            logger.exception("Editable PPTX rendering failed for task %s", task.task_id)
+            return {"success": False, "error": "Editable PPTX rendering failed; check Chromium and the saved slides"}
+        await _set_progress(task.task_id, 90)
+        artifact_id = await _save_artifact(
+            task, str(path), "pptx_export", f"{project.topic}_PPT.pptx",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        )
+    return {"success": True, "artifact_id": artifact_id, "slide_count": len(slides)}
 
 
 @task_handler("pdf_generation")

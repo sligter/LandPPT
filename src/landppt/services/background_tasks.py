@@ -242,6 +242,8 @@ class BackgroundTaskManager:
                     "pdf_to_pptx_conversion",
                     "pdf_generation",
                     "html_to_pptx_screenshot",
+                    "html_package_export",
+                    "client_pptx_export",
                     "slide_regeneration",
                     "slides_batch_regeneration",
                     "narration_generation",

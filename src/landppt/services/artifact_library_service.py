@@ -13,6 +13,7 @@ from .artifact_preview_service import preview_format
 CATEGORIES = {
     "pdf": ("pdf_export", "PDF"),
     "pptx": ("pptx_export", "PPTX"),
+    "html": ("html_export", "HTML ZIP"),
     "audio": ("narration_audio_export", "讲解音频"),
     "video": ("narration_video_export", "讲解视频"),
 }
