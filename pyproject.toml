@@ -26,6 +26,7 @@ dependencies = [
     "python-multipart>=0.0.6",
     "jinja2>=3.1.2",
     "aiofiles>=23.2.1",
+    "anyio>=4.14.2",
     "pillow>=10.0.0",
     "python-jose[cryptography]>=3.3.0",
     "passlib[bcrypt]>=1.7.4",
