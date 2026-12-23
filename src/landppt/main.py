@@ -144,7 +144,7 @@ mcp_gateway = None
 app.state.mcp_status = "disabled"
 if app_config.enable_mcp:
     try:
-        from .api.mcp_server import MCPGateway
+        from .api.mcp_server import MCP_PATH, MCPGateway
     except ModuleNotFoundError as exc:
         if exc.name != "mcp":
             raise
@@ -155,7 +155,8 @@ if app_config.enable_mcp:
         )
     else:
         mcp_gateway = MCPGateway()
-        app.add_route("/mcp", mcp_gateway, name="mcp")
+        app.add_route(MCP_PATH, mcp_gateway, name="mcp")
+        app.add_route(f"{MCP_PATH}/", mcp_gateway, name="mcp_trailing_slash")
         app.state.mcp_status = "enabled"
 
 # Include routers

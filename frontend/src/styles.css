@@ -316,6 +316,7 @@ h2 { margin: 0; font-size: 16px; font-weight: 600; }
 .mcp-guide h2 { font-size: 16px; line-height: 1.6; margin: 0; font-weight: 600; }
 .mcp-guide p { line-height: 1.75; color: var(--lp-secondary); margin: 8px 0 0; overflow-wrap: anywhere; }
 .mcp-guide strong { color: var(--lp-text); font-weight: 500; }
+.mcp-json-copy { margin-top: 12px; }
 .mcp-key-link { color: var(--lp-text); text-decoration: underline; text-underline-offset: 3px; font: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 .mcp-fields, .mcp-example { background: var(--lp-elevated); border-radius: var(--lp-radius-card); }
 .mcp-fields { margin: 18px 0 12px; padding: 0 16px; }

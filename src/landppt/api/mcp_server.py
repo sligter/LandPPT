@@ -19,6 +19,7 @@ from .mcp_operations import LandPPTClient, Operations, Upload
 
 _READ_ONLY = ToolAnnotations(readOnlyHint=True)
 _GENERATION = Literal["outline", "free_template", "slides"]
+MCP_PATH = "/mcp"
 
 
 def _project_summary(project: dict) -> dict[str, Any]:
@@ -214,7 +215,7 @@ def _register_tools(server: FastMCP, app: FastAPI) -> None:
 
 
 class MCPGateway:
-    """Bind a fresh SDK session manager to each ASGI lifespan, at exactly /mcp."""
+    """Serve both MCP URL spellings with one SDK session manager per lifespan."""
 
     @asynccontextmanager
     async def run(self, app: FastAPI):
@@ -223,6 +224,7 @@ class MCPGateway:
         remote = [h.strip() for h in app_config.mcp_hosts.split(",") if h.strip()]
         server = FastMCP(
             "LandPPT",
+            streamable_http_path=MCP_PATH,
             stateless_http=True,
             json_response=True,
             instructions=(
@@ -242,4 +244,9 @@ class MCPGateway:
             yield
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        # Normalize only the trailing-slash alias; keep headers and the request body intact.
+        if scope["path"].endswith("/"):
+            scope = {**scope, "path": scope["path"][:-1]}
+            if scope.get("raw_path") is not None:
+                scope["raw_path"] = scope["raw_path"].removesuffix(b"/")
         await self.http(scope, receive, send)

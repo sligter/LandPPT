@@ -47,6 +47,8 @@ app:
   logLevel: info
   env:
     LANDPPT_ENABLE_API_DOCS: "false"
+    LANDPPT_ENABLE_MCP: "true"
+    LANDPPT_MCP_HOSTS: "cloud.landppt.com"
     LANDPPT_ALLOW_HEADER_SESSION_AUTH: "false"
     LANDPPT_API_KEY_USER: admin
     LANDPPT_AUTO_MIGRATE_FAIL_FAST: "true"

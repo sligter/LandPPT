@@ -1,5 +1,6 @@
 """Account/auth contracts against actual Jinja templates and built UI assets."""
 
+import json
 import re
 from urllib.parse import parse_qs, urlsplit
 
@@ -422,6 +423,16 @@ def test_profile_mcp_instructions_and_copy(ui_page, width):
     ]:
         page.get_by_role("button", name="复制" + field, exact=True).click()
         assert page.evaluate("window.copied") == value
+    page.get_by_role("button", name="复制 JSON 配置", exact=True).click()
+    page.get_by_text("JSON 配置 已复制", exact=True).wait_for()
+    assert json.loads(page.evaluate("window.copied")) == {
+        "mcpServers": {
+            "LandPPT": {
+                "url": "http://ui.test/mcp",
+                "headers": {"Authorization": "Bearer YOUR_LANDPPT_API_KEY"},
+            },
+        },
+    }
     assert page.locator(".mcp-guide").evaluate("e => e.scrollWidth <= e.clientWidth + 1")
     page.locator(".mcp-guide").get_by_role("button", name="API Key").click()
     page.get_by_label("Key 名称", exact=True).wait_for()
@@ -434,6 +445,7 @@ def test_mcp_missing_dependency_does_not_offer_broken_url(ui_page):
     profile(page, load, "mcp", mcp_status="missing")
     page.get_by_text("MCP 依赖未安装", exact=True).wait_for()
     assert not page.get_by_role("button", name="复制服务器 URL").count()
+    assert not page.get_by_role("button", name="复制 JSON 配置").count()
 
 
 def test_api_key_create_failure_retains_values_and_blank_optionals_are_omitted(ui_page):

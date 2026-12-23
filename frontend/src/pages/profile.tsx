@@ -23,12 +23,22 @@ function McpGuide({ status, openKeys }: { status: string; openKeys: () => void }
       : '请管理员设置 LANDPPT_ENABLE_MCP=true 并重启服务。'} />;
   }
   const endpoint = new URL('/mcp', location.origin).href;
+  const keyPlaceholder = 'YOUR_LANDPPT_API_KEY';
+  const configJson = JSON.stringify({
+    mcpServers: {
+      LandPPT: { url: endpoint, headers: { Authorization: `Bearer ${keyPlaceholder}` } },
+    },
+  }, null, 2);
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   const example = '用 LandPPT 列出我最近的 3 个项目，不要修改或生成内容。';
   return <div className="mcp-guide">
     <section>
       <h2>连接智能体</h2>
       <p>在智能体中选择「通过 URL 添加应用」，连接方式选 <strong>Streamable HTTP</strong>。</p>
+      <div className="mcp-json-copy">
+        <CopyButton label="JSON 配置" text="复制 JSON 配置" value={configJson} />
+        <p>如果客户端使用 <code>mcpServers</code> 配置，粘贴后把 <code>{keyPlaceholder}</code> 换成你的个人 API Key。</p>
+      </div>
       <dl className="mcp-fields">
         <div><dt>服务器名称</dt><dd>LandPPT</dd></div>
         <div><dt>服务器 URL</dt><dd><code>{endpoint}</code><CopyButton label="服务器 URL" value={endpoint} /></dd></div>

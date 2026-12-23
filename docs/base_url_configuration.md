@@ -85,6 +85,12 @@ server {
 BASE_URL=https://your-domain.com
 ```
 
+## MCP 远程访问
+
+- 在应用环境中设置 `LANDPPT_MCP_HOSTS`，填客户端访问的域名（非标准端口也要填写）；反代应保留公开的 `Host`，并为外部 HTTPS 请求传递 `X-Forwarded-Proto: https`。需要保留非标准端口时，用 `proxy_set_header Host $http_host;`。仓库的 Argo CD 生产配置为 `cloud.landppt.com` 设置了 Host 白名单。
+- Uvicorn 默认启用代理头，但默认只信任 `127.0.0.1`。如果上游是容器、Kubernetes NodePort 或另一台主机，将 `FORWARDED_ALLOW_IPS` 设为应用实际看到的受信代理 IP 或 CIDR（Helm 配置在 `app.env`）。由代理覆盖外部请求自带的转发头并限制绕过代理直连后端；不要用 `*` 信任所有来源。
+- MCP 客户端建议使用 `https://你的域名/mcp`。`/mcp/` 也接受相同的认证和请求，不需要跟随重定向。发布后用个人 API Key 初始化会话并验证能列出工具。
+
 ## 验证配置
 
 配置完成后，您可以通过以下方式验证：

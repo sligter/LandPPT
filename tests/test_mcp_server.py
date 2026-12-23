@@ -57,19 +57,22 @@ async def http(monkeypatch):
 
 
 @pytest.mark.anyio
-async def test_key_only_transport_and_host_origin_checks(http):
+@pytest.mark.parametrize("path", ["/mcp", "/mcp/"])
+async def test_key_only_transport_and_host_origin_checks(http, path):
+    url = f"http://localhost:8000{path}"
     for headers in ({}, {"Cookie": "session_id=valid"}, {"X-API-Key": "invalid"}):
-        response = await http.post(URL, headers=headers, json={})
+        response = await http.post(url, headers=headers, json={})
         assert response.status_code == 401
     http.headers["X-API-Key"] = "alice"
-    bad_host = await http.post("http://untrusted.example/mcp", json={})
+    bad_host = await http.post(f"http://untrusted.example{path}", json={})
     assert bad_host.status_code == 421
     bad_origin = await http.post(
-        URL, headers={"Origin": "https://untrusted.example"}, json={}
+        url, headers={"Origin": "https://untrusted.example"}, json={}
     )
     assert bad_origin.status_code == 403
+    # The HTTPS proxy sends HTTP upstream. A working alias must not redirect.
     response = await http.post(
-        "https://ppt.example.org/mcp",
+        f"http://ppt.example.org{path}",
         headers={
             "Origin": "https://ppt.example.org",
             "Accept": "application/json, text/event-stream",
@@ -77,6 +80,7 @@ async def test_key_only_transport_and_host_origin_checks(http):
         json={"jsonrpc": "2.0", "method": "tools/list", "id": 1},
     )
     assert response.status_code == 200
+    assert "location" not in response.headers
     assert response.json()["result"]["tools"]
 
 
