@@ -180,6 +180,7 @@
                                                     <option value="both">两者都用</option>
                                                     <option value="keenable">Keenable</option>
                                                     <option value="searchapi">SearchApi</option>
+                                                    <option value="contextdev">Context.dev</option>
                                                 </select>
                                             </div>
                                         </div>
@@ -307,6 +308,11 @@
                                                 <label for="system_searchapi_timeout">SearchApi 超时（秒）</label>
                                                 <input type="number" id="system_searchapi_timeout" name="searchapi_timeout"
                                                     min="1" max="300" placeholder="20">
+                                            </div>
+                                            <div class="form-group">
+                                                <label for="system_context_dev_api_key">Context.dev API Key</label>
+                                                <input type="password" id="system_context_dev_api_key" name="context_dev_api_key"
+                                                    placeholder="选择 Context.dev 时必填，留空保留" autocomplete="off">
                                             </div>
                                             <div class="form-group">
                                                 <label for="system_research_max_content_length">抽取最大内容长度</label>

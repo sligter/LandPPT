@@ -1544,7 +1544,9 @@ class UserConfigRepository:
             return True
             
         except Exception as e:
-            logger.error(f"Error setting config {key} for user {user_id}: {e}")
+            # SQLAlchemy errors can contain the bound value of a password field.
+            detail = type(e).__name__ if config_type == "password" else e
+            logger.error(f"Error setting config {key} for user {user_id}: {detail}")
             return False
     
     async def delete_config(self, user_id: int, key: str) -> bool:

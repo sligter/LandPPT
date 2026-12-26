@@ -41,6 +41,7 @@ SYSTEM = dict(
     searchapi_api_key="",
     searchapi_max_results=10,
     searchapi_timeout=20,
+    context_dev_api_key="",
     research_max_content_length=5000,
     research_extraction_timeout=30,
     research_enable_content_extraction=True,
@@ -179,7 +180,7 @@ def test_system_preserves_every_legacy_field_and_saved_fallback(ui_page):
         .content.querySelectorAll('.system-config-block [name]')].map(e=>e.name)"""
     )
     assert set(catalogue) == set(SYSTEM)
-    assert len(catalogue) == 44
+    assert len(catalogue) == 45
     for name in catalogue:
         assert page.locator("#system_" + name).count() == 1, name
     page.locator("#system_max_tokens").fill("")

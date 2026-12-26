@@ -13,6 +13,7 @@ from contextlib import asynccontextmanager
 logger = logging.getLogger(__name__)
 
 from ..core.config import ai_config, resolve_timeout_seconds
+from .research_config import normalize_research_key
 
 
 def _config_cache_ttl_seconds() -> float:
@@ -198,6 +199,7 @@ class DatabaseConfigService:
             "keenable_timeout": {"type": "number", "category": "generation_params", "default": str(ai_config.keenable_timeout)},
 
             "searchapi_api_key": {"type": "password", "category": "generation_params"},
+            "context_dev_api_key": {"type": "password", "category": "generation_params"},
             "searchapi_max_results": {"type": "number", "category": "generation_params", "default": str(ai_config.searchapi_max_results)},
             "searchapi_timeout": {"type": "number", "category": "generation_params", "default": str(ai_config.searchapi_timeout)},
 
@@ -460,6 +462,9 @@ class DatabaseConfigService:
                 repo = UserConfigRepository(session)
 
                 for key, value in config.items():
+                    # The write-only research field is submitted blank on unrelated saves.
+                    if key == "context_dev_api_key" and not normalize_research_key(value):
+                        continue
                     if key in self.SYSTEM_ONLY_KEYS:
                         # Some system-only keys are designed to be updated via admin UI, but must be persisted
                         # to environment/.env rather than DB (e.g., BASE_URL for reverse-proxy absolute URLs).
@@ -521,7 +526,9 @@ class DatabaseConfigService:
             return True
             
         except Exception as e:
-            logger.error(f"Failed to update config for user {user_id}: {e}")
+            # A failed flush can reappear with its bound parameters at commit.
+            sensitive = any(self.config_schema.get(key, {}).get("type") == "password" for key in config)
+            logger.error("Failed to update config for user %s: %s", user_id, type(e).__name__ if sensitive else e)
             return False
     
     def _reload_services_for_categories(self, categories: set):

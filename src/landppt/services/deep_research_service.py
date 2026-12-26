@@ -457,6 +457,8 @@ class DEEPResearchService:
 
         try:
             self._research_provider = await self._get_research_provider_async()
+            if self._research_provider == "contextdev":
+                raise RuntimeError("Context.dev requires enhanced research")
             if progress_callback:
                 await progress_callback("正在启动深度研究 Agent...", 0.03)
 
@@ -2376,7 +2378,10 @@ class DEEPResearchService:
 
     def is_available(self) -> bool:
         """Check if research service is available"""
-        if self._get_research_provider_sync() == "deepseek":
+        provider = self._get_research_provider_sync()
+        if provider == "contextdev":
+            return False
+        if provider == "deepseek":
             return self.ai_provider is not None and self.deepseek_provider.is_available()
         return self.is_tavily_available()
 
