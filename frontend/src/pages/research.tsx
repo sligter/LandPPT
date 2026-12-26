@@ -29,6 +29,8 @@ function researchProviderLabel(data: ApiData) {
       return data.keenable_configured ? 'Keenable 已配置' : 'Keenable 公开搜索';
     case 'searchapi':
       return data.searchapi_configured ? 'SearchApi 已配置' : 'SearchApi 未配置';
+    case 'contextdev':
+      return data.contextdev_configured ? 'Context.dev 已配置' : 'Context.dev 未配置';
     case 'deepseek':
       return data.deepseek_configured ? 'DeepSeek 已配置' : 'DeepSeek 未配置';
     default:

@@ -34,6 +34,7 @@ from ..prompts import prompts_manager
 from ..research.enhanced_research_service import EnhancedResearchService
 from ..research.keenable_provider import KeenableSearchError
 from ..research.searchapi_provider import SearchApiSearchError
+from ..research.contextdev_provider import ContextDevSearchError
 from ..research.enhanced_report_generator import EnhancedReportGenerator
 from ..pyppeteer_pdf_converter import get_pdf_converter
 from ..image.image_service import ImageService
@@ -132,8 +133,9 @@ class ProjectOutlineResearchService:
         except KeenableSearchError as research_error:
             logger.warning('Skipping Keenable research for outline generation: %s', research_error)
             return None
-        except SearchApiSearchError as research_error:
-            logger.warning('Skipping SearchApi research for outline generation: %s', research_error)
+        except (SearchApiSearchError, ContextDevSearchError) as research_error:
+            name = 'Context.dev' if isinstance(research_error, ContextDevSearchError) else 'SearchApi'
+            logger.warning('Skipping %s research for outline generation: %s', name, research_error)
             return None
         except Exception as research_error:
             if is_provider_protocol_error(research_error):
