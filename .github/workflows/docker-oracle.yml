@@ -1,0 +1,97 @@
+name: Deploy LandPPT to Oracle ARM64
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - .github/workflows/docker-oracle.yml
+      - scripts/promote_oracle_release.py
+  workflow_run:
+    workflows: [Docker Build and Push]
+    branches: [master]
+    types: [completed]
+  workflow_dispatch:
+
+concurrency:
+  group: landppt-oracle
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    if: >-
+      github.repository == 'sligter/LandPPT' &&
+      github.ref == 'refs/heads/master' &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      revision: ${{ steps.source.outputs.revision }}
+      production: ${{ steps.source.outputs.production }}
+      build: ${{ steps.source.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve the promoted production revision
+        id: source
+        run: python3 scripts/promote_oracle_release.py resolve
+
+  release:
+    needs: resolve
+    if: needs.resolve.outputs.build == 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      packages: write
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.revision }}
+          path: oracle-source
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish ARM64 LandPPT
+        id: app
+        uses: docker/build-push-action@v6
+        with:
+          context: oracle-source
+          file: oracle-source/Dockerfile
+          platforms: linux/arm64
+          push: true
+          tags: ghcr.io/sligter/landppt:oracle-${{ needs.resolve.outputs.revision }}
+          labels: org.opencontainers.image.revision=${{ needs.resolve.outputs.revision }}
+          cache-from: type=gha,scope=oracle-landppt
+          cache-to: type=gha,mode=max,scope=oracle-landppt
+
+      - name: Publish ARM64 PPTX renderer
+        id: renderer
+        uses: docker/build-push-action@v6
+        with:
+          context: oracle-source/scripts/pptx-renderer
+          file: oracle-source/scripts/pptx-renderer/Dockerfile
+          platforms: linux/arm64
+          push: true
+          tags: ghcr.io/sligter/landppt-pptx-renderer:oracle-${{ needs.resolve.outputs.revision }}
+          labels: org.opencontainers.image.revision=${{ needs.resolve.outputs.revision }}
+          cache-from: type=gha,scope=oracle-renderer
+          cache-to: type=gha,mode=max,scope=oracle-renderer
+
+      - name: Promote both ARM64 digests for Doco-CD
+        env:
+          PRODUCTION: ${{ needs.resolve.outputs.production }}
+          REVISION: ${{ needs.resolve.outputs.revision }}
+          APP_DIGEST: ${{ steps.app.outputs.digest }}
+          RENDERER_DIGEST: ${{ steps.renderer.outputs.digest }}
+        run: |
+          python3 scripts/promote_oracle_release.py promote \
+            "$PRODUCTION" "$REVISION" "$APP_DIGEST" "$RENDERER_DIGEST"
