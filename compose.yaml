@@ -148,7 +148,7 @@
       }
     },
     "landppt-web": {
-      "image": "landppt-runtime/landppt:135a360e-arm64",
+      "image": "ghcr.io/sligter/landppt@sha256:fb82b8512e679a57cfe04e3a465a26286e0ad66d04433cfba194ec4f62baec78",
       "restart": "unless-stopped",
       "cpus": 2.0,
       "mem_limit": "4g",
@@ -240,7 +240,7 @@
         "retries": 6,
         "start_period": "15s"
       },
-      "pull_policy": "never",
+      "pull_policy": "missing",
       "labels": {
         "com.landppt.lifecycle": "production"
       },
@@ -251,7 +251,7 @@
       }
     },
     "landppt-web-2": {
-      "image": "landppt-runtime/landppt:135a360e-arm64",
+      "image": "ghcr.io/sligter/landppt@sha256:fb82b8512e679a57cfe04e3a465a26286e0ad66d04433cfba194ec4f62baec78",
       "restart": "unless-stopped",
       "cpus": 2.0,
       "mem_limit": "4g",
@@ -343,7 +343,7 @@
         "retries": 6,
         "start_period": "15s"
       },
-      "pull_policy": "never",
+      "pull_policy": "missing",
       "labels": {
         "com.landppt.lifecycle": "production"
       },
@@ -354,7 +354,7 @@
       }
     },
     "landppt-worker": {
-      "image": "landppt-runtime/landppt:135a360e-arm64",
+      "image": "ghcr.io/sligter/landppt@sha256:fb82b8512e679a57cfe04e3a465a26286e0ad66d04433cfba194ec4f62baec78",
       "restart": "unless-stopped",
       "cpus": 2.0,
       "mem_limit": "4g",
@@ -410,7 +410,7 @@
       "profiles": [
         "worker"
       ],
-      "pull_policy": "never",
+      "pull_policy": "missing",
       "labels": {
         "com.landppt.lifecycle": "production"
       },
@@ -431,7 +431,7 @@
       }
     },
     "landppt-pptx-renderer": {
-      "image": "landppt-runtime/pptx-renderer:135a360e-arm64",
+      "image": "ghcr.io/sligter/landppt-pptx-renderer@sha256:2066f1a1e9f5c376fa718e804fbefbddca9b8e54fdb7123125d9b4a9c1046fa6",
       "restart": "unless-stopped",
       "cpus": 1.0,
       "mem_limit": "1g",
@@ -470,10 +470,11 @@
         "retries": 6,
         "start_period": "15s"
       },
-      "pull_policy": "never",
+      "pull_policy": "missing",
       "labels": {
         "com.landppt.lifecycle": "production"
       }
     }
-  }
+  },
+  "x-landppt-source": "135a360e939a54e6b9b31d34fb7146a913f6c11b"
 }
