@@ -2,7 +2,7 @@
   "name": "landppt",
   "services": {
     "landppt-postgresql": {
-      "image": "landppt-runtime/postgresql:k8s-cutover",
+      "image": "postgres@sha256:64154d0babcb1741988719e703419af0382b19953706149f9872fbd0f438efa8",
       "restart": "unless-stopped",
       "cpus": 2.0,
       "mem_limit": "3g",
@@ -60,13 +60,13 @@
         "retries": 6,
         "start_period": "15s"
       },
-      "pull_policy": "never",
+      "pull_policy": "missing",
       "labels": {
         "com.landppt.lifecycle": "production"
       }
     },
     "landppt-rustfs": {
-      "image": "rustfs/rustfs:1.0.7",
+      "image": "rustfs/rustfs@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c",
       "restart": "unless-stopped",
       "cpus": 1.0,
       "mem_limit": "2g",
@@ -103,10 +103,11 @@
         "RUSTFS_VOLUMES": "/data",
         "RUSTFS_ADDRESS": "0.0.0.0:9000",
         "RUSTFS_CONSOLE_ENABLE": "false"
-      }
+      },
+      "pull_policy": "missing"
     },
     "landppt-valkey": {
-      "image": "landppt-runtime/valkey:k8s-cutover",
+      "image": "valkey/valkey@sha256:94365b275456ae14621001c03556c732b1d93a0cdeacc317d1bdd52eba680885",
       "restart": "unless-stopped",
       "cpus": 1.0,
       "mem_limit": "1g",
@@ -141,13 +142,13 @@
         "retries": 6,
         "start_period": "15s"
       },
-      "pull_policy": "never",
+      "pull_policy": "missing",
       "labels": {
         "com.landppt.lifecycle": "production"
       }
     },
     "landppt-web": {
-      "image": "ghcr.io/sligter/landppt@sha256:1cb016a43b62aa9d27342ef8caf544dd8d44b45e6b246000c450bd4e7d792db1",
+      "image": "landppt-runtime/landppt:135a360e-arm64",
       "restart": "unless-stopped",
       "cpus": 2.0,
       "mem_limit": "4g",
@@ -239,7 +240,7 @@
         "retries": 6,
         "start_period": "15s"
       },
-      "pull_policy": "missing",
+      "pull_policy": "never",
       "labels": {
         "com.landppt.lifecycle": "production"
       },
@@ -250,7 +251,7 @@
       }
     },
     "landppt-web-2": {
-      "image": "ghcr.io/sligter/landppt@sha256:1cb016a43b62aa9d27342ef8caf544dd8d44b45e6b246000c450bd4e7d792db1",
+      "image": "landppt-runtime/landppt:135a360e-arm64",
       "restart": "unless-stopped",
       "cpus": 2.0,
       "mem_limit": "4g",
@@ -342,7 +343,7 @@
         "retries": 6,
         "start_period": "15s"
       },
-      "pull_policy": "missing",
+      "pull_policy": "never",
       "labels": {
         "com.landppt.lifecycle": "production"
       },
@@ -353,7 +354,7 @@
       }
     },
     "landppt-worker": {
-      "image": "ghcr.io/sligter/landppt@sha256:1cb016a43b62aa9d27342ef8caf544dd8d44b45e6b246000c450bd4e7d792db1",
+      "image": "landppt-runtime/landppt:135a360e-arm64",
       "restart": "unless-stopped",
       "cpus": 2.0,
       "mem_limit": "4g",
@@ -409,7 +410,7 @@
       "profiles": [
         "worker"
       ],
-      "pull_policy": "missing",
+      "pull_policy": "never",
       "labels": {
         "com.landppt.lifecycle": "production"
       },
@@ -430,7 +431,7 @@
       }
     },
     "landppt-pptx-renderer": {
-      "image": "ghcr.io/sligter/landppt-pptx-renderer@sha256:b85ca170c0d3d4e06838713adf38bb95e685b0af156c7be7d0b7f73a3d15ae3d",
+      "image": "landppt-runtime/pptx-renderer:135a360e-arm64",
       "restart": "unless-stopped",
       "cpus": 1.0,
       "mem_limit": "1g",
@@ -469,7 +470,7 @@
         "retries": 6,
         "start_period": "15s"
       },
-      "pull_policy": "missing",
+      "pull_policy": "never",
       "labels": {
         "com.landppt.lifecycle": "production"
       }
