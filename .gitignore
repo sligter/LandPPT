@@ -74,3 +74,10 @@ USER.md
 
 # Claude Code local settings
 .claude/settings.local.json
+
+# Local debug and experiment scripts
+/check.py
+/scripts/svg_experiment/
+/scripts/template_package_*.py
+/scripts/verify_pptx_*.py
+/src/landppt/services/template_package/README.md
