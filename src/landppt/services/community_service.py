@@ -14,6 +14,7 @@ import secrets
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional, Tuple
+from urllib.parse import urlparse
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -33,6 +34,8 @@ from ..database.models import (
 from ..database.repositories import UserConfigRepository
 
 logger = logging.getLogger(__name__)
+
+DEFAULT_TEMPLATE_SQUARE_URL = "https://template.landppt.com"
 
 
 class CommunityService:
@@ -56,6 +59,8 @@ class CommunityService:
         "daily_checkin_reward_max": {"type": "number", "default": 8},
         "invite_code_required_for_registration": {"type": "boolean", "default": False},
         "sponsor_page_enabled": {"type": "boolean", "default": False},
+        "template_square_enabled": {"type": "boolean", "default": True},
+        "template_square_url": {"type": "text", "default": DEFAULT_TEMPLATE_SQUARE_URL},
         "site_notice_enabled": {"type": "boolean", "default": False},
         "site_notice_level": {"type": "text", "default": "info"},
         "site_notice_title": {"type": "text", "default": ""},
@@ -126,6 +131,9 @@ class CommunityService:
         if notice_level not in {"info", "success", "warning", "danger"}:
             notice_level = "info"
         result["site_notice_level"] = notice_level
+        result["template_square_url"] = self._normalize_http_url(
+            result["template_square_url"], DEFAULT_TEMPLATE_SQUARE_URL
+        )
         result["site_notice_title"] = str(result["site_notice_title"] or "").strip()
         result["site_notice_message"] = str(result["site_notice_message"] or "").strip()
 
@@ -147,6 +155,22 @@ class CommunityService:
                 result["site_notice_start_at"],
             )
         return result
+
+    @staticmethod
+    def _normalize_http_url(value: Any, default: str) -> str:
+        """Accept a bare domain or http(s) URL; anything else falls back to the default."""
+        url = str(value or "").strip()
+        if not url:
+            return default
+        if "://" not in url:
+            url = f"https://{url}"
+        try:
+            parsed = urlparse(url)
+        except ValueError:
+            return default
+        if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+            return default
+        return url
 
     def build_public_site_notice(
         self,

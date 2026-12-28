@@ -1,5 +1,6 @@
 {% extends "antd_base.html" %}
 {% block title %}模板管理 - LandPPT{% endblock %}
 {% block page_data %}
-"page": "templates"
+"page": "templates",
+"templateSquareUrl": {{ (template_square_url | default('')) | tojson }}
 {% endblock %}

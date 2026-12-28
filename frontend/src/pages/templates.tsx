@@ -61,7 +61,7 @@ export default function Templates({ data }: { data: ApiData }) {
     } catch (reason) { setError((reason as Error).message); locked.current = false; setBusy(false); }
   }
   return <div className="templates-page">
-    <div className="page-heading"><div><h1>{selecting ? '选择 PPT 模板' : '模板管理'}</h1>{selecting && data.projectTopic && <p>{data.projectTopic}</p>}</div><Button href={selecting ? `/projects/${encodeURIComponent(data.projectId || '')}` : 'https://landppt-template.52yyds.top/'} target={selecting ? undefined : '_blank'} rel={selecting ? undefined : 'noopener noreferrer'}>{selecting ? '返回项目' : '模板广场'}</Button></div>
+    <div className="page-heading"><div><h1>{selecting ? '选择 PPT 模板' : '模板管理'}</h1>{selecting && data.projectTopic && <p>{data.projectTopic}</p>}</div>{selecting ? <Button href={`/projects/${encodeURIComponent(data.projectId || '')}`}>返回项目</Button> : data.templateSquareUrl && <Button href={data.templateSquareUrl} target="_blank" rel="noopener noreferrer">模板广场</Button>}</div>
     {data.packageNotice && <Alert type="warning" title={data.packageNotice} className="page-error" />}
     {error && <Alert type="error" title={error} className="page-error" />}
     <Tabs activeKey={tab} onChange={changeTab} size="small" items={[

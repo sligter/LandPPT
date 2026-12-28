@@ -16,6 +16,15 @@
 
 **简体中文** · [English](README_EN.md) · 当前版本 `0.6.0`
 
+<!-- Keep these links. Translations will automatically update with the README. -->
+[Deutsch](https://zdoc.app/de/sligter/LandPPT) | 
+[Español](https://zdoc.app/es/sligter/LandPPT) | 
+[Français](https://zdoc.app/fr/sligter/LandPPT) | 
+[日本語](https://zdoc.app/ja/sligter/LandPPT) | 
+[한국어](https://zdoc.app/ko/sligter/LandPPT) | 
+[Português](https://zdoc.app/pt/sligter/LandPPT) | 
+[Русский](https://zdoc.app/ru/sligter/LandPPT)
+
 [文档](http://landppt-doc.52yyds.top/docs) · [Docker Hub](https://hub.docker.com/r/bradleylzh/landppt) · [Issues](https://github.com/sligter/LandPPT/issues) · [Discussions](https://github.com/sligter/LandPPT/discussions) · [部署指南](deploy/README.md)
 
 </div>
@@ -352,6 +361,8 @@ LandPPT/
 3. 发起 Pull Request，附上验证命令；涉及 UI 或模板变更请附截图
 
 如有赞助意向，请联系 [ai@yydsapp.com](mailto:ai@yydsapp.com) 或在 [Discussions](https://github.com/sligter/LandPPT/discussions) 交流。
+
+[Linux Do](https://linux.do/) — 由开发者组成、面向开发者的社区。
 
 ## 许可证
 

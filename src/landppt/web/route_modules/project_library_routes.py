@@ -9,6 +9,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from ...auth.middleware import get_current_user_required
 from ...database.models import User
+from ...services.community_service import community_service
 from .support import logger, ppt_service, templates
 
 router = APIRouter()
@@ -21,9 +22,20 @@ async def global_master_templates_page(
 ):
     """全局母版模板管理页。"""
     try:
+        settings = await community_service.get_settings()
+    except Exception as exc:
+        logger.warning("Failed to load template square settings: %s", exc)
+        settings = {}
+    try:
         return templates.TemplateResponse(
             "pages/template/global_master_templates.html",
-            {"request": request, "user": user},
+            {
+                "request": request,
+                "user": user,
+                "template_square_url": settings.get("template_square_url")
+                if settings.get("template_square_enabled")
+                else "",
+            },
         )
     except Exception as exc:
         logger.error("Error loading global master templates page: %s", exc)

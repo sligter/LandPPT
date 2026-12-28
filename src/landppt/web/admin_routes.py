@@ -99,6 +99,8 @@ class CommunitySettingsRequest(BaseModel):
     daily_checkin_reward_max: int = 8
     invite_code_required_for_registration: bool = False
     sponsor_page_enabled: bool = False
+    template_square_enabled: bool = True
+    template_square_url: str = ""
     site_notice_enabled: bool = False
     site_notice_level: str = "info"
     site_notice_title: str = ""
