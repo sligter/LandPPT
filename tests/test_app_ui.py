@@ -936,6 +936,8 @@ def test_image_source_keyboard_toggle_and_json_field_remain_usable(ui_page, widt
 
 @pytest.mark.parametrize("width,height", [(1440, 900), (390, 844), (320, 568)])
 def test_admin_settings_tabs_and_long_form_save_are_accessible(ui_page, width, height):
+    from playwright.sync_api import expect
+
     page, load = ui_page
     page.set_viewport_size({"width": width, "height": height})
     load("pages/admin/community.html", path="/admin/community")
@@ -946,17 +948,28 @@ def test_admin_settings_tabs_and_long_form_save_are_accessible(ui_page, width, h
     assert save.evaluate(
         "e=>{const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}"
     )
-    tab = page.get_by_role("tab", name="系统默认配置", exact=True)
-    tab.focus()
+    system = page.get_by_role("tab", name=re.compile("系统默认配置$"))
+    template_square = page.get_by_role("tab", name=re.compile("模板广场$"))
+    sponsors = page.get_by_role("tab", name=re.compile("赞助感谢页$"))
+    system.focus()
     page.keyboard.press("End")
+    expect(template_square).to_be_focused()
     page.keyboard.press("Enter")
-    page.locator(".community-sponsors").wait_for()
-    last = page.get_by_role("tab", name=re.compile("赞助感谢页$"))
-    assert last.get_attribute("aria-selected") == "true"
-    assert last.evaluate("e=>e===document.activeElement")
+    expect(template_square).to_have_attribute("aria-selected", "true")
+    expect(page.get_by_role("textbox", name="模板广场地址", exact=True)).to_be_visible()
+
+    page.keyboard.press("ArrowLeft")
+    expect(sponsors).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(sponsors).to_have_attribute("aria-selected", "true")
+    expect(sponsors).to_be_focused()
+    expect(page.locator(".community-sponsors")).to_be_visible()
+
     page.keyboard.press("Home")
+    expect(system).to_be_focused()
     page.keyboard.press("Enter")
-    assert page.locator(".community-system").is_visible()
+    expect(system).to_have_attribute("aria-selected", "true")
+    expect(page.locator(".community-system")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth") <= width
 
 
