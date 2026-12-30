@@ -29,6 +29,27 @@
 
 </div>
 
+## ❤️ 赞助
+
+本项目由 <a href="https://a6api.ai/?auth=register&aff=SiOW">A6API（A6 Token 交易所）</a> 赞助支持 · **[想出现在这里？](mailto:ai@yydsapp.com)**
+
+<details open>
+<summary>点击收起</summary>
+
+<table>
+  <tr>
+    <td width="300"><a href="https://a6api.ai/?auth=register&aff=SiOW"><img src="assets/sponsors/a6api.jpg" alt="A6API（A6 Token 交易所）" width="280"></a></td>
+    <td>
+      <strong>AI Token 交易平台 · Token界拼多多</strong><br>
+      🛒 <strong>万家竞价，一站比价</strong>：GPT 倍率低至 0.01，智能路由自动挑又快又省的渠道，一个 Key 用全网模型<br>
+      🛡 <strong>保真渠道，假一赔十</strong>：严查掺水、假冒和 Token 虚标，价格低，品质不打折<br>
+      🎁 <strong>每天免费 1000 万 Token</strong>：每天自动刷新，天天能用；每邀请 1 位好友注册，再送 1000 万，永不过期
+    </td>
+  </tr>
+</table>
+
+</details>
+
 ## 界面预览
 
 <table>

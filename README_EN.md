@@ -20,6 +20,27 @@ An LLM-powered presentation platform: turn a topic or uploaded document into edi
 
 </div>
 
+## ❤️ Sponsors
+
+This project is supported by <a href="https://a6api.ai/?auth=register&aff=SiOW">A6API (A6 Token Exchange)</a> · **[Want to appear here?](mailto:ai@yydsapp.com)**
+
+<details open>
+<summary>Show details</summary>
+
+<table>
+  <tr>
+    <td width="300"><a href="https://a6api.ai/?auth=register&aff=SiOW"><img src="assets/sponsors/a6api.jpg" alt="A6API (A6 Token Exchange)" width="280"></a></td>
+    <td>
+      <strong>AI Token Trading Platform · The Pinduoduo of Tokens</strong><br>
+      🛒 <strong>10,000+ providers bidding, compare in one place</strong>: GPT multipliers as low as 0.01, with smart routing that picks fast, cost-effective channels — one Key unlocks models across the network<br>
+      🛡 <strong>Authentic channels, tenfold compensation for fakes</strong>: Strict checks against diluted, counterfeit, and misreported tokens. Low prices without compromising quality<br>
+      🎁 <strong>10 million free Tokens every day</strong>: Automatically refreshed daily; invite 1 friend to register and get another 10 million, never expiring
+    </td>
+  </tr>
+</table>
+
+</details>
+
 ## Screenshots
 
 <table>
