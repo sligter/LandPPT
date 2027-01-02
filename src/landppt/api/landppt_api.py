@@ -27,6 +27,7 @@ from ..services.deep_research_service import DEEPResearchService
 from ..services.research_report_generator import ResearchReportGenerator
 from ..services.research.keenable_provider import KeenableSearchError
 from ..services.research.searchapi_provider import SearchApiAccessError, SearchApiSearchError
+from ..services.research.automatio_provider import AutomatioAccessError, AutomatioSearchError
 from ..core.config import ai_config, resolve_timeout_seconds
 from ..core.file_access import UnsafeFilePathError, validate_client_file_path
 from ..ai.providers import (
@@ -1229,6 +1230,29 @@ def _searchapi_search_http_error(error: SearchApiSearchError, language: str) -> 
     return HTTPException(status_code=502, detail=detail)
 
 
+async def _automatio_research_available(service) -> bool:
+    if service is None:
+        return False
+    try:
+        if not (await service.automatio_provider.get_status()).get("has_api_key"):
+            return False
+        return await service.get_ai_provider_async() is not None
+    except Exception as error:
+        logger.warning("Automatio research unavailable: %s", type(error).__name__)
+        return False
+
+
+def _automatio_search_http_error(error: AutomatioSearchError, language: str) -> HTTPException:
+    if isinstance(error, AutomatioAccessError):
+        return HTTPException(status_code=502, detail=str(error))
+    detail = (
+        "Automatio 搜索失败，请检查 API Key 或稍后重试。"
+        if language == "zh"
+        else "Automatio search failed. Check your API key or try again later."
+    )
+    return HTTPException(status_code=502, detail=detail)
+
+
 @router.get("/research/status")
 async def get_research_status():
     """Get research service status"""
@@ -1247,6 +1271,21 @@ async def get_research_status():
                 },
                 "research_provider": "searchapi",
                 "searchapi_configured": searchapi.get("has_api_key", False),
+                "tavily_configured": bool(ai_config.tavily_api_key),
+                "deepseek_configured": bool(ai_config.deepseek_api_key),
+            }
+
+        if selected_provider == "automatio":
+            enhanced_service = get_enhanced_research_service(user_id)
+            automatio = await enhanced_service.automatio_provider.get_status() if enhanced_service else {}
+            return {
+                "available": await _automatio_research_available(enhanced_service),
+                "status": {
+                    "research_provider": "automatio",
+                    "max_results": automatio.get("max_results"),
+                },
+                "research_provider": "automatio",
+                "automatio_configured": automatio.get("has_api_key", False),
                 "tavily_configured": bool(ai_config.tavily_api_key),
                 "deepseek_configured": bool(ai_config.deepseek_api_key),
             }
@@ -1296,6 +1335,8 @@ async def conduct_research(topic: str, language: str = "zh"):
             return await _conduct_keenable_research(topic, language, user_id)
         if selected_provider == "searchapi":
             return await _conduct_searchapi_research(topic, language, user_id)
+        if selected_provider == "automatio":
+            return await _conduct_automatio_research(topic, language, user_id)
 
         if not research_service or not research_service.is_available():
             raise HTTPException(
@@ -1337,6 +1378,8 @@ async def conduct_research(topic: str, language: str = "zh"):
         raise _keenable_search_http_error(language) from error
     except SearchApiSearchError as error:
         raise _searchapi_search_http_error(error, language) from error
+    except AutomatioSearchError as error:
+        raise _automatio_search_http_error(error, language) from error
     except Exception as e:
         logger.error(f"Error conducting research: {e}")
         raise HTTPException(status_code=500, detail=f"Research failed: {str(e)}")
@@ -1386,6 +1429,41 @@ async def _conduct_searchapi_research(topic: str, language: str, user_id: Option
         )
 
     report = await enhanced_service.conduct_enhanced_research(topic, language, research_provider="searchapi")
+
+    report_path = None
+    report_generator = get_enhanced_report_generator()
+    if report_generator:
+        try:
+            report_path = report_generator.save_report_to_file(report)
+        except Exception as save_error:
+            logger.warning(f"Failed to save research report: {save_error}")
+
+    return {
+        "success": True,
+        "report": {
+            "topic": report.topic,
+            "language": report.language,
+            "executive_summary": report.executive_summary,
+            "key_findings": report.key_findings,
+            "recommendations": report.recommendations,
+            "total_duration": report.total_duration,
+            "sources_count": len(report.sources),
+            "steps_count": len(report.steps)
+        },
+        "report_path": report_path,
+        "message": "Research completed successfully"
+    }
+
+async def _conduct_automatio_research(topic: str, language: str, user_id: Optional[int]):
+    """Run the standalone research page on the enhanced service when Automatio is selected."""
+    enhanced_service = get_enhanced_research_service(user_id)
+    if not await _automatio_research_available(enhanced_service):
+        raise HTTPException(
+            status_code=503,
+            detail="Research service not available. Please check the selected research provider configuration."
+        )
+
+    report = await enhanced_service.conduct_enhanced_research(topic, language, research_provider="automatio")
 
     report_path = None
     report_generator = get_enhanced_report_generator()
@@ -1534,6 +1612,8 @@ async def conduct_enhanced_research(topic: str, language: str = "zh"):
         raise _keenable_search_http_error(language) from error
     except SearchApiSearchError as error:
         raise _searchapi_search_http_error(error, language) from error
+    except AutomatioSearchError as error:
+        raise _automatio_search_http_error(error, language) from error
     except Exception as e:
         logger.error(f"Enhanced research failed: {e}")
         raise HTTPException(status_code=500, detail=f"Enhanced research failed: {str(e)}")
@@ -1571,6 +1651,7 @@ async def get_available_research_providers():
             "deepseek": False,
             "searxng": False,
             "searchapi": False,
+            "automatio": False,
             "content_extraction": False
         }
 

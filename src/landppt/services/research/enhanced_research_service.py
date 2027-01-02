@@ -1,7 +1,7 @@
 """
 Enhanced Research Service with SearXNG and Deep Content Analysis
 
-This service integrates multiple search providers (Tavily, DeepSeek, SearXNG, Keenable, SearchApi) with deep content
+This service integrates multiple search providers (Tavily, DeepSeek, SearXNG, Keenable, SearchApi, Automatio) with deep content
 extraction and analysis using LangChain and BeautifulSoup for comprehensive research.
 """
 
@@ -22,6 +22,7 @@ from ..prompts.system_prompts import SystemPrompts
 from .searxng_provider import SearXNGContentProvider, SearXNGSearchResponse
 from .keenable_provider import KeenableAccessError, KeenableContentProvider, KeenableSearchError
 from .searchapi_provider import SearchApiAccessError, SearchApiContentProvider, SearchApiSearchError
+from .automatio_provider import AutomatioAccessError, AutomatioContentProvider, AutomatioSearchError
 from .content_extractor import WebContentExtractor, ExtractedContent
 from ..runtime.ai_execution import scoped_ai_conversation
 
@@ -43,6 +44,7 @@ class EnhancedResearchStep:
     deepseek_results: Optional[List[Dict[str, Any]]] = None
     keenable_results: Optional[List[Dict[str, Any]]] = None
     searchapi_results: Optional[List[Dict[str, Any]]] = None
+    automatio_results: Optional[List[Dict[str, Any]]] = None
 
 
 @dataclass
@@ -72,6 +74,7 @@ class EnhancedResearchService:
         self.searxng_provider = SearXNGContentProvider(user_id=user_id)
         self.keenable_provider = KeenableContentProvider(user_id=user_id)
         self.searchapi_provider = SearchApiContentProvider(user_id=user_id)
+        self.automatio_provider = AutomatioContentProvider(user_id=user_id)
         self.content_extractor = WebContentExtractor()
         
         # Text processing - 使用基于 max_tokens 的简单快速分块策略
@@ -215,6 +218,8 @@ class EnhancedResearchService:
             return ai_available
         if provider == 'searchapi':
             return ai_available and self.searchapi_provider.is_available()
+        if provider == 'automatio':
+            return ai_available and self.automatio_provider.is_available()
         return ai_available and (tavily_available or searxng_available)
     
     def get_available_providers(self) -> List[str]:
@@ -231,6 +236,8 @@ class EnhancedResearchService:
             providers.append('keenable')
         if self.searchapi_provider.is_available():
             providers.append('searchapi')
+        if self.automatio_provider.is_available():
+            providers.append('automatio')
         return providers
 
     async def _get_user_max_tokens(self) -> int:
@@ -432,8 +439,9 @@ class EnhancedResearchService:
             research_steps = []
             keenable_failure = None
             searchapi_failure = None
+            automatio_failure = None
             provider_stats = {
-                'tavily': 0, 'deepseek': 0, 'searxng': 0, 'keenable': 0, 'searchapi': 0, 'content_extraction': 0
+                'tavily': 0, 'deepseek': 0, 'searxng': 0, 'keenable': 0, 'searchapi': 0, 'automatio': 0, 'content_extraction': 0
             }
 
             for i, step_plan in enumerate(research_plan, 1):
@@ -468,6 +476,11 @@ class EnhancedResearchService:
                 except SearchApiSearchError as error:
                     searchapi_failure = error
                     logger.warning("SearchApi search failed at step %s: %s", i, error)
+                except AutomatioAccessError:
+                    raise
+                except AutomatioSearchError as error:
+                    automatio_failure = error
+                    logger.warning("Automatio search failed at step %s: %s", i, error)
 
                 # Add delay between steps
                 if i < len(research_plan):
@@ -477,6 +490,8 @@ class EnhancedResearchService:
                 raise KeenableSearchError("All Keenable searches failed.") from keenable_failure
             if searchapi_failure is not None and not research_steps:
                 raise SearchApiSearchError("All SearchApi searches failed.") from searchapi_failure
+            if automatio_failure is not None and not research_steps:
+                raise AutomatioSearchError("All Automatio searches failed.") from automatio_failure
 
             # Step 3: Analyze all collected content
             content_analysis = await self._analyze_collected_content(
@@ -626,6 +641,7 @@ class EnhancedResearchService:
         use_deepseek = research_provider == 'deepseek'
         use_keenable = research_provider == 'keenable'
         use_searchapi = research_provider == 'searchapi'
+        use_automatio = research_provider == 'automatio'
         
         # Execute searches with available providers
         search_tasks = []
@@ -641,6 +657,8 @@ class EnhancedResearchService:
             search_tasks.append(self.keenable_provider.search(step_plan['query'], language))
         if use_searchapi:
             search_tasks.append(self.searchapi_provider.search(step_plan['query'], language))
+        if use_automatio:
+            search_tasks.append(self.automatio_provider.search(step_plan['query'], language))
         
         # Execute searches concurrently
         search_results = await asyncio.gather(*search_tasks, return_exceptions=True)
@@ -651,6 +669,7 @@ class EnhancedResearchService:
         deepseek_results = None
         keenable_results = None
         searchapi_results = None
+        automatio_results = None
         
         result_index = 0
         if use_tavily:
@@ -695,12 +714,25 @@ class EnhancedResearchService:
                 raise result
             searchapi_results = result
             provider_stats['searchapi'] = provider_stats.get('searchapi', 0) + 1
+            result_index += 1
+
+        if use_automatio:
+            result = search_results[result_index]
+            if isinstance(result, AutomatioSearchError):
+                raise result
+            if isinstance(result, Exception):
+                raise AutomatioSearchError(f"Automatio request failed ({type(result).__name__})") from result
+            if isinstance(result, BaseException):
+                raise result
+            automatio_results = result
+            provider_stats['automatio'] = provider_stats.get('automatio', 0) + 1
         
         step.tavily_results = tavily_results
         step.searxng_results = searxng_results
         step.deepseek_results = deepseek_results
         step.keenable_results = keenable_results
         step.searchapi_results = searchapi_results
+        step.automatio_results = automatio_results
 
         await self._emit_stream_event(
             event_callback,
@@ -714,13 +746,15 @@ class EnhancedResearchService:
                 "deepseek_results": deepseek_results or [],
                 "keenable_results": keenable_results or [],
                 "searchapi_results": searchapi_results or [],
+                "automatio_results": automatio_results or [],
             },
         )
         
         # Extract content from URLs if enabled
         if ai_config.research_enable_content_extraction:
             urls = self._collect_urls_from_results(
-                tavily_results, searxng_results, deepseek_results, keenable_results, searchapi_results
+                tavily_results, searxng_results, deepseek_results, keenable_results, searchapi_results,
+                automatio_results
             )
             if urls:
                 if use_deepseek:
@@ -785,12 +819,13 @@ class EnhancedResearchService:
                                  searxng_results: Optional[SearXNGSearchResponse],
                                  deepseek_results: Optional[List[Dict[str, Any]]] = None,
                                  keenable_results: Optional[List[Dict[str, Any]]] = None,
-                                 searchapi_results: Optional[List[Dict[str, Any]]] = None) -> List[str]:
+                                 searchapi_results: Optional[List[Dict[str, Any]]] = None,
+                                 automatio_results: Optional[List[Dict[str, Any]]] = None) -> List[str]:
         """Collect URLs from all search results"""
         urls = []
 
         # Collect from providers that return normalized result dictionaries.
-        for results in (tavily_results, deepseek_results, keenable_results, searchapi_results):
+        for results in (tavily_results, deepseek_results, keenable_results, searchapi_results, automatio_results):
             for result in results or []:
                 url = result.get('url')
                 if url and url not in urls:
@@ -875,6 +910,14 @@ class EnhancedResearchService:
                 content_parts.append(f"   内容: {result.get('content', 'No content')[:300]}...")
                 content_parts.append("")
 
+        if step.automatio_results:
+            content_parts.append("=== Automatio搜索结果 ===")
+            for i, result in enumerate(step.automatio_results[:5], 1):
+                content_parts.append(f"{i}. {result.get('title', 'No title')}")
+                content_parts.append(f"   URL: {result.get('url', 'No URL')}")
+                content_parts.append(f"   内容: {result.get('content', 'No content')[:300]}...")
+                content_parts.append("")
+
         # Add extracted content
         if step.extracted_content:
             content_parts.append("=== 深度内容提取 ===")
@@ -944,6 +987,7 @@ class EnhancedResearchService:
             'searxng_results': 0,
             'keenable_results': 0,
             'searchapi_results': 0,
+            'automatio_results': 0,
             'extracted_pages': 0,
             'total_words': 0
         }
@@ -967,6 +1011,10 @@ class EnhancedResearchService:
             if step.searchapi_results:
                 content_stats['searchapi_results'] += len(step.searchapi_results)
                 total_sources += len(step.searchapi_results)
+
+            if step.automatio_results:
+                content_stats['automatio_results'] += len(step.automatio_results)
+                total_sources += len(step.automatio_results)
 
             if step.extracted_content:
                 content_stats['extracted_pages'] += len(step.extracted_content)
@@ -1075,6 +1123,12 @@ class EnhancedResearchService:
                     if url and url not in all_sources:
                         all_sources.append(url)
 
+            if step.automatio_results:
+                for result in step.automatio_results:
+                    url = result.get('url')
+                    if url and url not in all_sources:
+                        all_sources.append(url)
+
         # Generate executive summary directly from research content
         summary_prompt = f"""
 当前日期/Current date：{datetime.now().strftime("%Y-%m-%d")}
@@ -1148,6 +1202,7 @@ class EnhancedResearchService:
                 'searxng': self.searxng_provider.is_available(),
                 'keenable': self.keenable_provider.is_available(),
                 'searchapi': self.searchapi_provider.is_available(),
+                'automatio': self.automatio_provider.is_available(),
                 'content_extraction': ai_config.research_enable_content_extraction
             },
             'configuration': {

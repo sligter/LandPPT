@@ -127,6 +127,10 @@ class ConfigService:
             "searchapi_max_results": {"type": "number", "category": "generation_params", "default": "10"},
             "searchapi_timeout": {"type": "number", "category": "generation_params", "default": "20"},
 
+            "automatio_api_key": {"type": "password", "category": "generation_params"},
+            "automatio_max_results": {"type": "number", "category": "generation_params", "default": "10"},
+            "automatio_timeout": {"type": "number", "category": "generation_params", "default": "60"},
+
             # Research Configuration
             "research_provider": {"type": "select", "category": "generation_params", "default": "tavily"},
             "research_enable_content_extraction": {"type": "boolean", "category": "generation_params", "default": "true"},
