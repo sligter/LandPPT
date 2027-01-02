@@ -33,7 +33,7 @@ from ...core.config import ai_config, app_config, resolve_timeout_seconds
 from ...database.database import AsyncSessionLocal, get_db
 from ...database.models import User
 from ...services.community_service import community_service
-from ...services.research_config import redact_inherited_research_keys
+from ...services.research_config import ADMIN_RESEARCH_KEYS, redact_inherited_research_keys
 from ...services.provider_test_utils import (
     DEFAULT_ANTHROPIC_BASE_URL,
     DEFAULT_ANTHROPIC_MODEL,
@@ -400,7 +400,7 @@ async def _update_config_category(
     user_scoped: Dict[str, Any] = dict(filtered_config)
 
     if category == "generation_params" and getattr(user, "is_admin", False):
-        for key in ("tavily_api_key", "deepseek_api_key", "searchapi_api_key"):
+        for key in ADMIN_RESEARCH_KEYS:
             if key in user_scoped:
                 system_scoped[key] = user_scoped.pop(key)
 

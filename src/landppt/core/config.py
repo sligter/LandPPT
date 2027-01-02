@@ -127,7 +127,9 @@ class AIConfig(BaseSettings):
     searchapi_resolve_links: bool = Field(default=True, env="SEARCHAPI_RESOLVE_LINKS")
 
     # Research Configuration
-    research_provider: str = Field(default="tavily", env="RESEARCH_PROVIDER")  # tavily, deepseek, searxng, both, keenable, searchapi
+    context_dev_api_key: Optional[str] = Field(default=None, env="CONTEXT_DEV_API_KEY")
+    context_dev_domains: str = Field(default="", env="CONTEXT_DEV_DOMAINS")
+    research_provider: str = Field(default="tavily", env="RESEARCH_PROVIDER")  # tavily, deepseek, searxng, both, keenable, searchapi, contextdev
     research_enable_content_extraction: bool = Field(default=True, env="RESEARCH_ENABLE_CONTENT_EXTRACTION")
     research_max_content_length: int = Field(default=5000, env="RESEARCH_MAX_CONTENT_LENGTH")
     research_extraction_timeout: int = Field(default=30, env="RESEARCH_EXTRACTION_TIMEOUT")
@@ -583,6 +585,8 @@ def reload_ai_config():
     ai_config.searchapi_resolve_links = os.environ.get('SEARCHAPI_RESOLVE_LINKS', str(ai_config.searchapi_resolve_links)).lower() == 'true'
 
     # Update Research configuration
+    ai_config.context_dev_api_key = os.environ.get("CONTEXT_DEV_API_KEY")
+    ai_config.context_dev_domains = os.environ.get("CONTEXT_DEV_DOMAINS", "")
     ai_config.research_provider = os.environ.get('RESEARCH_PROVIDER', ai_config.research_provider)
     ai_config.research_enable_content_extraction = os.environ.get('RESEARCH_ENABLE_CONTENT_EXTRACTION', str(ai_config.research_enable_content_extraction)).lower() == 'true'
     ai_config.research_max_content_length = int(os.environ.get('RESEARCH_MAX_CONTENT_LENGTH', str(ai_config.research_max_content_length)))

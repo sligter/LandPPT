@@ -8,7 +8,8 @@ export default function SystemDefaults() {
   const [form] = Form.useForm(); const [groups] = useState(readSystemFields);
   const snapshot = useRef(systemDefaults); const signature = useRef(''); const attempted = useRef('');
   const [models, setModels] = useState<string[]>([]); const [modelOpen, setModelOpen] = useState(false); const [preview, setPreview] = useState('');
-  const state = useAdminConfig('/api/config/system', form, config => { const normalized = normalizeSystem(config); snapshot.current = normalized; return normalized; });
+  const [contextConfigured, setContextConfigured] = useState(false);
+  const state = useAdminConfig('/api/config/system', form, config => { setContextConfigured(!!config.context_dev_api_key_configured); const normalized = normalizeSystem(config); snapshot.current = normalized; return normalized; });
   const blocked = !state.ready || !!state.pending;
   async function loadModels(force = false, open = true) {
     const payload = systemPayload(form.getFieldsValue(true), snapshot.current);
@@ -29,7 +30,11 @@ export default function SystemDefaults() {
     try { await form.validateFields(); } catch { return; }
     const payload = systemPayload(form.getFieldsValue(true), snapshot.current);
     if (await state.mutate('save', { config: payload }, '', { success: '系统默认配置已保存' })) {
-      snapshot.current = payload;
+      if (payload.context_dev_api_key) {
+        setContextConfigured(true);
+        form.setFieldValue('context_dev_api_key', '');
+      }
+      snapshot.current = { ...payload, context_dev_api_key: '' };
       if (payload.landppt_api_key && payload.landppt_base_url) await loadModels(true, false); else { setModels([]); signature.current = ''; }
     }
   }
@@ -45,7 +50,7 @@ export default function SystemDefaults() {
     <Alert type="info" title="API Key、接入地址与工作流路径可留空，沿用用户自己的同名设置。" />
     <Form form={form} name="communitySystem" layout="vertical" requiredMark={false} initialValues={systemDefaults} disabled={!!state.pending} onValuesChange={changed => { if ('landppt_api_key' in changed || 'landppt_base_url' in changed) { setModels([]); signature.current = ''; setModelOpen(false); } }}>
       <div className="settings-stack">{groups.map(group => <Card key={group.title} size="small" className="system-config-block" title={group.title}>{group.description && <p className="subtle">{group.description}</p>}<div className="settings-fields">{group.fields.map(field => {
-        const common = { id: field.id, placeholder: field.placeholder };
+        const common = { id: field.id, placeholder: field.id === 'system_context_dev_api_key' && contextConfigured ? '已配置，留空保留' : field.placeholder };
         const control = field.kind === 'checkbox' ? <Switch id={field.id} /> : field.kind === 'select' ? <Select {...common} options={field.options} /> : field.kind === 'number' ? <InputNumber {...common} min={field.min} max={field.max} step={field.step || 1} /> : field.kind === 'password' ? <Input.Password {...common} autoComplete="new-password" /> : field.name === 'landppt_model' ? <AutoComplete id={field.id} options={models.map(value => ({ value }))} open={modelOpen && models.length > 0} onOpenChange={setModelOpen} onSelect={() => setModelOpen(false)}><Input {...common} className="community-model-input" suffix={<Button className="community-model-toggle" type="text" aria-label="加载 LandPPT 模型" disabled={blocked} loading={state.pending === 'models'} onMouseDown={event => event.preventDefault()} onClick={() => loadModels()} icon={<DownOutlined aria-hidden />} />} /></AutoComplete> : <Input {...common} />;
         return <Form.Item key={field.name} name={field.name} label={field.label} htmlFor={field.id} extra={field.name === 'landppt_model' && state.ready && !models.length ? '可手动输入模型，也可加载列表。' : field.help} valuePropName={field.kind === 'checkbox' ? 'checked' : 'value'} rules={field.kind === 'number' ? [{ type: 'number', min: field.min, max: field.max, message: `请输入${field.min == null ? '' : `不小于 ${field.min}`}${field.max == null ? '' : `、不大于 ${field.max}`}的数值` }] : []}>{control}</Form.Item>;
       })}</div></Card>)}</div>

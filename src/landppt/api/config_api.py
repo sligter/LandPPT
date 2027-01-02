@@ -15,7 +15,7 @@ from ..services.db_config_service import (
 )
 from ..auth.middleware import get_current_admin_user, get_current_user_required
 from ..database.models import User
-from ..services.research_config import redact_inherited_research_keys
+from ..services.research_config import ADMIN_RESEARCH_KEYS, context_dev_key, redact_inherited_research_keys
 
 logger = logging.getLogger(__name__)
 
@@ -290,6 +290,8 @@ async def get_system_config(
         config_service = get_db_config_service()
         await config_service.initialize_system_defaults()
         config = await config_service.get_all_config(user_id=None)  # None = system defaults
+        config["context_dev_api_key_configured"] = bool(context_dev_key(config))
+        config.pop("context_dev_api_key", None)
         return {
             "success": True,
             "config": config,
@@ -453,7 +455,7 @@ async def update_all_config(
         system_scoped = {}
         user_scoped = dict(filtered_config or {})
         if getattr(user, "is_admin", False):
-            for key in ("tavily_api_key", "deepseek_api_key", "searchapi_api_key"):
+            for key in ADMIN_RESEARCH_KEYS:
                 if key in user_scoped:
                     system_scoped[key] = user_scoped.pop(key)
 
@@ -708,7 +710,7 @@ async def update_config_by_category(
         system_scoped = {}
         user_scoped = dict(filtered_config or {})
         if category == "generation_params" and getattr(user, "is_admin", False):
-            for key in ("tavily_api_key", "deepseek_api_key", "searchapi_api_key"):
+            for key in ADMIN_RESEARCH_KEYS:
                 if key in user_scoped:
                     system_scoped[key] = user_scoped.pop(key)
 

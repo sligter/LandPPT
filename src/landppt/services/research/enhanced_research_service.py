@@ -1,7 +1,7 @@
 """
 Enhanced Research Service with SearXNG and Deep Content Analysis
 
-This service integrates multiple search providers (Tavily, DeepSeek, SearXNG, Keenable, SearchApi) with deep content
+This service integrates multiple search providers (Tavily, DeepSeek, SearXNG, Keenable, SearchApi, Context.dev) with deep content
 extraction and analysis using LangChain and BeautifulSoup for comprehensive research.
 """
 
@@ -22,6 +22,7 @@ from ..prompts.system_prompts import SystemPrompts
 from .searxng_provider import SearXNGContentProvider, SearXNGSearchResponse
 from .keenable_provider import KeenableAccessError, KeenableContentProvider, KeenableSearchError
 from .searchapi_provider import SearchApiAccessError, SearchApiContentProvider, SearchApiSearchError
+from .contextdev_provider import ContextDevContentProvider, ContextDevSearchError
 from .content_extractor import WebContentExtractor, ExtractedContent
 from ..runtime.ai_execution import scoped_ai_conversation
 
@@ -43,6 +44,7 @@ class EnhancedResearchStep:
     deepseek_results: Optional[List[Dict[str, Any]]] = None
     keenable_results: Optional[List[Dict[str, Any]]] = None
     searchapi_results: Optional[List[Dict[str, Any]]] = None
+    contextdev_results: Optional[List[Dict[str, Any]]] = None
 
 
 @dataclass
@@ -72,6 +74,7 @@ class EnhancedResearchService:
         self.searxng_provider = SearXNGContentProvider(user_id=user_id)
         self.keenable_provider = KeenableContentProvider(user_id=user_id)
         self.searchapi_provider = SearchApiContentProvider(user_id=user_id)
+        self.contextdev_provider = ContextDevContentProvider(user_id=user_id)
         self.content_extractor = WebContentExtractor()
         
         # Text processing - 使用基于 max_tokens 的简单快速分块策略
@@ -81,7 +84,9 @@ class EnhancedResearchService:
             # 尝试导入 FastChunker
             import sys
             import os
-            sys.path.append(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
+            source_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
+            if source_dir not in sys.path:
+                sys.path.append(source_dir)
             from summeryanyfile.core.chunkers.fast_chunker import FastChunker
             
             self.FastChunkerClass = FastChunker
@@ -215,6 +220,8 @@ class EnhancedResearchService:
             return ai_available
         if provider == 'searchapi':
             return ai_available and self.searchapi_provider.is_available()
+        if provider == 'contextdev':
+            return ai_available and self.contextdev_provider.is_available()
         return ai_available and (tavily_available or searxng_available)
     
     def get_available_providers(self) -> List[str]:
@@ -231,6 +238,8 @@ class EnhancedResearchService:
             providers.append('keenable')
         if self.searchapi_provider.is_available():
             providers.append('searchapi')
+        if self.contextdev_provider.is_available():
+            providers.append('contextdev')
         return providers
 
     async def _get_user_max_tokens(self) -> int:
@@ -433,7 +442,7 @@ class EnhancedResearchService:
             keenable_failure = None
             searchapi_failure = None
             provider_stats = {
-                'tavily': 0, 'deepseek': 0, 'searxng': 0, 'keenable': 0, 'searchapi': 0, 'content_extraction': 0
+                'tavily': 0, 'deepseek': 0, 'searxng': 0, 'keenable': 0, 'searchapi': 0, 'contextdev': 0, 'content_extraction': 0
             }
 
             for i, step_plan in enumerate(research_plan, 1):
@@ -468,6 +477,12 @@ class EnhancedResearchService:
                 except SearchApiSearchError as error:
                     searchapi_failure = error
                     logger.warning("SearchApi search failed at step %s: %s", i, error)
+                except ContextDevSearchError as error:
+                    # Preserve completed work without spending more quota after a rejected request.
+                    if not research_steps:
+                        raise
+                    logger.warning("Stopping Context.dev research at step %s: %s", i, error)
+                    break
 
                 # Add delay between steps
                 if i < len(research_plan):
@@ -626,6 +641,7 @@ class EnhancedResearchService:
         use_deepseek = research_provider == 'deepseek'
         use_keenable = research_provider == 'keenable'
         use_searchapi = research_provider == 'searchapi'
+        use_contextdev = research_provider == 'contextdev'
         
         # Execute searches with available providers
         search_tasks = []
@@ -641,6 +657,8 @@ class EnhancedResearchService:
             search_tasks.append(self.keenable_provider.search(step_plan['query'], language))
         if use_searchapi:
             search_tasks.append(self.searchapi_provider.search(step_plan['query'], language))
+        if use_contextdev:
+            search_tasks.append(self.contextdev_provider.search(step.query))
         
         # Execute searches concurrently
         search_results = await asyncio.gather(*search_tasks, return_exceptions=True)
@@ -685,6 +703,13 @@ class EnhancedResearchService:
             provider_stats['keenable'] = provider_stats.get('keenable', 0) + 1
             result_index += 1
 
+        if use_contextdev:
+            result = search_results[result_index]
+            if isinstance(result, BaseException):
+                raise result
+            step.contextdev_results = result
+            provider_stats['contextdev'] = provider_stats.get('contextdev', 0) + 1
+
         if use_searchapi:
             result = search_results[result_index]
             if isinstance(result, SearchApiSearchError):
@@ -714,11 +739,13 @@ class EnhancedResearchService:
                 "deepseek_results": deepseek_results or [],
                 "keenable_results": keenable_results or [],
                 "searchapi_results": searchapi_results or [],
+                "contextdev_results": step.contextdev_results or [],
             },
         )
         
         # Extract content from URLs if enabled
-        if ai_config.research_enable_content_extraction:
+        # Context.dev uses descriptions only; a second fetch could redirect off the approved domains.
+        if ai_config.research_enable_content_extraction and not use_contextdev:
             urls = self._collect_urls_from_results(
                 tavily_results, searxng_results, deepseek_results, keenable_results, searchapi_results
             )
@@ -867,9 +894,11 @@ class EnhancedResearchService:
                 content_parts.append(f"   内容: {result.get('content', 'No content')[:300]}...")
                 content_parts.append("")
 
-        if step.searchapi_results:
-            content_parts.append("=== SearchApi搜索结果 ===")
-            for i, result in enumerate(step.searchapi_results[:5], 1):
+        for label, results in (("SearchApi", step.searchapi_results), ("Context.dev", step.contextdev_results)):
+            if not results:
+                continue
+            content_parts.append(f"=== {label}搜索结果 ===")
+            for i, result in enumerate(results[:5], 1):
                 content_parts.append(f"{i}. {result.get('title', 'No title')}")
                 content_parts.append(f"   URL: {result.get('url', 'No URL')}")
                 content_parts.append(f"   内容: {result.get('content', 'No content')[:300]}...")
@@ -944,6 +973,7 @@ class EnhancedResearchService:
             'searxng_results': 0,
             'keenable_results': 0,
             'searchapi_results': 0,
+            'contextdev_results': 0,
             'extracted_pages': 0,
             'total_words': 0
         }
@@ -967,6 +997,9 @@ class EnhancedResearchService:
             if step.searchapi_results:
                 content_stats['searchapi_results'] += len(step.searchapi_results)
                 total_sources += len(step.searchapi_results)
+            if step.contextdev_results:
+                content_stats['contextdev_results'] += len(step.contextdev_results)
+                total_sources += len(step.contextdev_results)
 
             if step.extracted_content:
                 content_stats['extracted_pages'] += len(step.extracted_content)
@@ -1069,8 +1102,8 @@ class EnhancedResearchService:
                     if url and url not in all_sources:
                         all_sources.append(url)
 
-            if step.searchapi_results:
-                for result in step.searchapi_results:
+            for results in (step.searchapi_results, step.contextdev_results):
+                for result in results or []:
                     url = result.get('url')
                     if url and url not in all_sources:
                         all_sources.append(url)
@@ -1148,6 +1181,7 @@ class EnhancedResearchService:
                 'searxng': self.searxng_provider.is_available(),
                 'keenable': self.keenable_provider.is_available(),
                 'searchapi': self.searchapi_provider.is_available(),
+                'contextdev': self.contextdev_provider.is_available(),
                 'content_extraction': ai_config.research_enable_content_extraction
             },
             'configuration': {

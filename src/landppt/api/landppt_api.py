@@ -27,6 +27,7 @@ from ..services.deep_research_service import DEEPResearchService
 from ..services.research_report_generator import ResearchReportGenerator
 from ..services.research.keenable_provider import KeenableSearchError
 from ..services.research.searchapi_provider import SearchApiAccessError, SearchApiSearchError
+from ..services.research.contextdev_provider import ContextDevSearchError
 from ..core.config import ai_config, resolve_timeout_seconds
 from ..core.file_access import UnsafeFilePathError, validate_client_file_path
 from ..ai.providers import (
@@ -1206,25 +1207,28 @@ def _keenable_search_http_error(language: str) -> HTTPException:
     return HTTPException(status_code=502, detail=detail)
 
 
-async def _searchapi_research_available(service) -> bool:
+async def _keyed_research_status(service, provider: str) -> dict:
     if service is None:
-        return False
+        return {}
+    status = {}
     try:
-        if not (await service.searchapi_provider.get_status()).get("has_api_key"):
-            return False
-        return await service.get_ai_provider_async() is not None
+        search = service.contextdev_provider if provider == "contextdev" else service.searchapi_provider
+        status = await search.get_status()
+        available = bool(status.get("has_api_key")) and await service.get_ai_provider_async() is not None
+        return {**status, "available": available}
     except Exception as error:
-        logger.warning("SearchApi research unavailable: %s", type(error).__name__)
-        return False
+        logger.warning("%s research unavailable: %s", provider, type(error).__name__)
+        return {**status, "available": False}
 
 
-def _searchapi_search_http_error(error: SearchApiSearchError, language: str) -> HTTPException:
+def _keyed_search_http_error(error: Exception, language: str) -> HTTPException:
     if isinstance(error, SearchApiAccessError):
         return HTTPException(status_code=502, detail=str(error))
+    name = "Context.dev" if isinstance(error, ContextDevSearchError) else "SearchApi"
     detail = (
-        "SearchApi 搜索失败，请检查 API Key 或稍后重试。"
+        f"{name} 搜索失败，请检查 API Key 或稍后重试。"
         if language == "zh"
-        else "SearchApi search failed. Check your API key or try again later."
+        else f"{name} search failed. Check your API key or try again later."
     )
     return HTTPException(status_code=502, detail=detail)
 
@@ -1236,17 +1240,17 @@ async def get_research_status():
         user_id = current_user_id.get()
         research_service = get_research_service(user_id)
         selected_provider = await _selected_research_provider(research_service)
-        if selected_provider == "searchapi":
+        if selected_provider in ("searchapi", "contextdev"):
             enhanced_service = get_enhanced_research_service(user_id)
-            searchapi = await enhanced_service.searchapi_provider.get_status() if enhanced_service else {}
+            status = await _keyed_research_status(enhanced_service, selected_provider)
             return {
-                "available": await _searchapi_research_available(enhanced_service),
+                "available": status.get("available", False),
                 "status": {
-                    "research_provider": "searchapi",
-                    "max_results": searchapi.get("max_results"),
+                    "research_provider": selected_provider,
+                    "max_results": status.get("max_results"),
                 },
-                "research_provider": "searchapi",
-                "searchapi_configured": searchapi.get("has_api_key", False),
+                "research_provider": selected_provider,
+                f"{selected_provider}_configured": status.get("has_api_key", False),
                 "tavily_configured": bool(ai_config.tavily_api_key),
                 "deepseek_configured": bool(ai_config.deepseek_api_key),
             }
@@ -1294,8 +1298,8 @@ async def conduct_research(topic: str, language: str = "zh"):
         selected_provider = await _selected_research_provider(research_service)
         if selected_provider == "keenable":
             return await _conduct_keenable_research(topic, language, user_id)
-        if selected_provider == "searchapi":
-            return await _conduct_searchapi_research(topic, language, user_id)
+        if selected_provider in ("searchapi", "contextdev"):
+            return await _conduct_keyed_research(topic, language, user_id, selected_provider)
 
         if not research_service or not research_service.is_available():
             raise HTTPException(
@@ -1335,8 +1339,8 @@ async def conduct_research(topic: str, language: str = "zh"):
         raise
     except KeenableSearchError as error:
         raise _keenable_search_http_error(language) from error
-    except SearchApiSearchError as error:
-        raise _searchapi_search_http_error(error, language) from error
+    except (SearchApiSearchError, ContextDevSearchError) as error:
+        raise _keyed_search_http_error(error, language) from error
     except Exception as e:
         logger.error(f"Error conducting research: {e}")
         raise HTTPException(status_code=500, detail=f"Research failed: {str(e)}")
@@ -1376,16 +1380,16 @@ async def _conduct_keenable_research(topic: str, language: str, user_id: Optiona
         "message": "Research completed successfully"
     }
 
-async def _conduct_searchapi_research(topic: str, language: str, user_id: Optional[int]):
-    """Run the standalone research page on the enhanced service when SearchApi is selected."""
+async def _conduct_keyed_research(topic: str, language: str, user_id: Optional[int], provider: str):
+    """Run the standalone research page on the selected keyed search service."""
     enhanced_service = get_enhanced_research_service(user_id)
-    if not await _searchapi_research_available(enhanced_service):
+    if not (await _keyed_research_status(enhanced_service, provider)).get("available"):
         raise HTTPException(
             status_code=503,
             detail="Research service not available. Please check the selected research provider configuration."
         )
 
-    report = await enhanced_service.conduct_enhanced_research(topic, language, research_provider="searchapi")
+    report = await enhanced_service.conduct_enhanced_research(topic, language, research_provider=provider)
 
     report_path = None
     report_generator = get_enhanced_report_generator()
@@ -1490,7 +1494,7 @@ async def get_reports_directory():
 async def conduct_enhanced_research(topic: str, language: str = "zh"):
     """Conduct enhanced research using multiple providers and deep content analysis"""
     try:
-        enhanced_service = get_enhanced_research_service()
+        enhanced_service = get_enhanced_research_service(current_user_id.get())
         if not enhanced_service or not enhanced_service.is_available():
             raise HTTPException(
                 status_code=503,
@@ -1532,8 +1536,8 @@ async def conduct_enhanced_research(topic: str, language: str = "zh"):
         raise
     except KeenableSearchError as error:
         raise _keenable_search_http_error(language) from error
-    except SearchApiSearchError as error:
-        raise _searchapi_search_http_error(error, language) from error
+    except (SearchApiSearchError, ContextDevSearchError) as error:
+        raise _keyed_search_http_error(error, language) from error
     except Exception as e:
         logger.error(f"Enhanced research failed: {e}")
         raise HTTPException(status_code=500, detail=f"Enhanced research failed: {str(e)}")
@@ -1543,7 +1547,7 @@ async def conduct_enhanced_research(topic: str, language: str = "zh"):
 async def get_enhanced_research_status():
     """Get enhanced research service status and configuration"""
     try:
-        enhanced_service = get_enhanced_research_service()
+        enhanced_service = get_enhanced_research_service(current_user_id.get())
         if not enhanced_service:
             return {
                 "available": False,
@@ -1565,12 +1569,13 @@ async def get_enhanced_research_status():
 async def get_available_research_providers():
     """Get list of available research providers"""
     try:
-        enhanced_service = get_enhanced_research_service()
+        enhanced_service = get_enhanced_research_service(current_user_id.get())
         providers = {
             "tavily": False,
             "deepseek": False,
             "searxng": False,
             "searchapi": False,
+            "contextdev": False,
             "content_extraction": False
         }
 

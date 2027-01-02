@@ -27,6 +27,7 @@ from landppt.services.outline.project_outline_research_service import ProjectOut
 from landppt.services.outline.project_outline_streaming_service import ProjectOutlineStreamingService
 from landppt.services.research.keenable_provider import KeenableAccessError, KeenableSearchError
 from landppt.services.research.searchapi_provider import SearchApiAccessError, SearchApiSearchError
+from landppt.services.research.contextdev_provider import ContextDevSearchError
 from landppt.services.runtime import runtime_research_service as runtime_research_module
 from landppt.services.runtime.runtime_provider_service import RuntimeProviderService
 from landppt.services.runtime.runtime_research_service import RuntimeResearchService
@@ -443,6 +444,7 @@ async def test_video_outline_stream_receives_research_and_visual_direction(monke
         (KeenableSearchError("All Keenable searches failed."), "Keenable 联网检索失败"),
         (SearchApiAccessError(401, "Invalid API key."), "HTTP 401"),
         (SearchApiSearchError("All SearchApi searches failed."), "SearchApi 联网检索失败"),
+        (ContextDevSearchError("Context.dev 搜索请求失败"), "Context.dev 搜索请求失败"),
     ],
 )
 async def test_outline_stream_continues_after_keenable_research_fails(monkeypatch, failure, reason):

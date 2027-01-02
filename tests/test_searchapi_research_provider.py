@@ -420,7 +420,7 @@ async def test_enhanced_provider_endpoint_exposes_searchapi(monkeypatch):
     service = MagicMock()
     service.get_available_providers.return_value = ["searchapi"]
     service.is_available.return_value = True
-    monkeypatch.setattr(landppt_api, "get_enhanced_research_service", lambda: service)
+    monkeypatch.setattr(landppt_api, "get_enhanced_research_service", lambda user_id=None: service)
 
     app = FastAPI()
     app.include_router(landppt_api.router, prefix="/api")

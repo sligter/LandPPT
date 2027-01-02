@@ -333,9 +333,11 @@ class RuntimeResearchService:
                 deepseek_results = event.get("deepseek_results")
                 if not deepseek_results and event.get("provider") == "deepseek":
                     deepseek_results = event.get("results") or []
-                if deepseek_results:
-                    lines.append("DeepSeek 搜索结果:")
-                    for index, result in enumerate(deepseek_results[:6], 1):
+                for label, results in (("DeepSeek", deepseek_results), ("Context.dev", event.get("contextdev_results"))):
+                    if not results:
+                        continue
+                    lines.append(f"{label} 搜索结果:")
+                    for index, result in enumerate(results[:6], 1):
                         lines.append(f"{index}. {result.get('title') or 'Untitled'}")
                         if result.get("url"):
                             lines.append(f"   URL: {result['url']}")
