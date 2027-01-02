@@ -180,6 +180,7 @@
                                                     <option value="both">两者都用</option>
                                                     <option value="keenable">Keenable</option>
                                                     <option value="searchapi">SearchApi</option>
+                                                    <option value="automatio">Automatio</option>
                                                 </select>
                                             </div>
                                         </div>
@@ -307,6 +308,21 @@
                                                 <label for="system_searchapi_timeout">SearchApi 超时（秒）</label>
                                                 <input type="number" id="system_searchapi_timeout" name="searchapi_timeout"
                                                     min="1" max="300" placeholder="20">
+                                            </div>
+                                            <div class="form-group">
+                                                <label for="system_automatio_api_key">Automatio API Key</label>
+                                                <input type="password" id="system_automatio_api_key" name="automatio_api_key"
+                                                    placeholder="选择 Automatio 时必填" autocomplete="off">
+                                            </div>
+                                            <div class="form-group">
+                                                <label for="system_automatio_max_results">Automatio 最大结果数</label>
+                                                <input type="number" id="system_automatio_max_results"
+                                                    name="automatio_max_results" min="1" max="10" placeholder="10">
+                                            </div>
+                                            <div class="form-group">
+                                                <label for="system_automatio_timeout">Automatio 超时（秒）</label>
+                                                <input type="number" id="system_automatio_timeout" name="automatio_timeout"
+                                                    min="1" max="300" placeholder="60">
                                             </div>
                                             <div class="form-group">
                                                 <label for="system_research_max_content_length">抽取最大内容长度</label>

@@ -126,8 +126,13 @@ class AIConfig(BaseSettings):
     searchapi_timeout: int = Field(default=20, env="SEARCHAPI_TIMEOUT")
     searchapi_resolve_links: bool = Field(default=True, env="SEARCHAPI_RESOLVE_LINKS")
 
+    # Automatio web search (opt-in via RESEARCH_PROVIDER=automatio; API key required)
+    automatio_api_key: Optional[str] = Field(default=None, env="AUTOMATIO_API_KEY")
+    automatio_max_results: int = Field(default=10, env="AUTOMATIO_MAX_RESULTS")
+    automatio_timeout: int = Field(default=60, env="AUTOMATIO_TIMEOUT")
+
     # Research Configuration
-    research_provider: str = Field(default="tavily", env="RESEARCH_PROVIDER")  # tavily, deepseek, searxng, both, keenable, searchapi
+    research_provider: str = Field(default="tavily", env="RESEARCH_PROVIDER")  # tavily, deepseek, searxng, both, keenable, searchapi, automatio
     research_enable_content_extraction: bool = Field(default=True, env="RESEARCH_ENABLE_CONTENT_EXTRACTION")
     research_max_content_length: int = Field(default=5000, env="RESEARCH_MAX_CONTENT_LENGTH")
     research_extraction_timeout: int = Field(default=30, env="RESEARCH_EXTRACTION_TIMEOUT")
@@ -581,6 +586,11 @@ def reload_ai_config():
     ai_config.searchapi_max_results = int(os.environ.get('SEARCHAPI_MAX_RESULTS', str(ai_config.searchapi_max_results)))
     ai_config.searchapi_timeout = int(os.environ.get('SEARCHAPI_TIMEOUT', str(ai_config.searchapi_timeout)))
     ai_config.searchapi_resolve_links = os.environ.get('SEARCHAPI_RESOLVE_LINKS', str(ai_config.searchapi_resolve_links)).lower() == 'true'
+
+    # Update Automatio configuration
+    ai_config.automatio_api_key = os.environ.get('AUTOMATIO_API_KEY', ai_config.automatio_api_key)
+    ai_config.automatio_max_results = int(os.environ.get('AUTOMATIO_MAX_RESULTS', str(ai_config.automatio_max_results)))
+    ai_config.automatio_timeout = int(os.environ.get('AUTOMATIO_TIMEOUT', str(ai_config.automatio_timeout)))
 
     # Update Research configuration
     ai_config.research_provider = os.environ.get('RESEARCH_PROVIDER', ai_config.research_provider)

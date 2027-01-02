@@ -201,6 +201,10 @@ class DatabaseConfigService:
             "searchapi_max_results": {"type": "number", "category": "generation_params", "default": str(ai_config.searchapi_max_results)},
             "searchapi_timeout": {"type": "number", "category": "generation_params", "default": str(ai_config.searchapi_timeout)},
 
+            "automatio_api_key": {"type": "password", "category": "generation_params"},
+            "automatio_max_results": {"type": "number", "category": "generation_params", "default": str(ai_config.automatio_max_results)},
+            "automatio_timeout": {"type": "number", "category": "generation_params", "default": str(ai_config.automatio_timeout)},
+
             # Research Configuration
             "research_provider": {"type": "select", "category": "generation_params", "default": ai_config.research_provider},
             "research_enable_content_extraction": {"type": "boolean", "category": "generation_params", "default": "true"},
